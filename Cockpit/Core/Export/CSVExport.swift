@@ -30,7 +30,8 @@ nonisolated struct ExportSession: Sendable {
 /// Empty = not captured (never 0). Units are part of the column names.
 /// Columns are only ever added at the end; `schema_version` changes when meanings change.
 nonisolated enum CSVExport {
-    static let schemaVersion = 1
+    /// 1: first version. 2: `muskelkater` is 1–7 (7 = strong) instead of 0–6; new column `stress` (1–7, 7 = strong).
+    static let schemaVersion = 2
     static let fileName = "cockpit_export.csv"
 
     static let columns = [
@@ -50,6 +51,7 @@ nonisolated enum CSVExport {
         "einheit_2", "minuten_2", "rpe_2",
         "einheit_3", "minuten_3", "rpe_3",
         "kaffee_tassen", "stehen_sitzen_lang", "muskelkater",
+        "stress",
     ]
 
     /// Session columns that always exist; days with more sessions add further groups at the very end.
@@ -173,10 +175,10 @@ nonisolated enum CSVExport {
             row["stehen_sitzen_lang"] = posture ? "1" : "0"
         }
 
-        // Muscle soreness: the app scale is 1–7 with 7 = none; exported as 0–6 with higher = stronger.
-        if let soreness = day.morning["muscle_soreness"]?.intValue {
-            row["muskelkater"] = "\(7 - soreness)"
-        }
+        // Muscle soreness and stress: 1 = low, 7 = strong (older answers are converted, see `QuestionCatalog.upgraded`).
+        let morning = QuestionCatalog.upgraded(day.morning)
+        row["muskelkater"] = int(morning, "muscle_soreness_level")
+        row["stress"] = int(morning, "stress_level")
 
         return row.compactMapValues { $0 }
     }

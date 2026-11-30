@@ -26,8 +26,10 @@ final class QuestionnaireEntry {
 
     var checkInPhase: CheckInPhase? { CheckInPhase(rawValue: phase) }
 
+    /// Stored answers, with answers of older catalog versions converted to the current questions
+    /// (see `QuestionCatalog.upgraded`). The stored data itself is not changed by reading.
     var answers: [String: AnswerValue] {
-        (try? JSONDecoder().decode([String: AnswerValue].self, from: answersJSON)) ?? [:]
+        QuestionCatalog.upgraded((try? JSONDecoder().decode([String: AnswerValue].self, from: answersJSON)) ?? [:])
     }
 
     func save(answers: [String: AnswerValue], note: String?, now: Date = .now) {

@@ -18,28 +18,42 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().delegate = self
     }
 
+    // The completion-handler variants are used on purpose: with the `async` variants the system's completion
+    // handler can end up being called off the main thread, which can crash the app right when a notification
+    // is tapped. Here the handler is always called on the main thread, after the tap has been handled.
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .list, .sound]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let action = response.actionIdentifier
         let route = response.notification.request.content.userInfo["route"] as? String
         let delivered = response.notification.date
+        let completion = MainThreadCompletion(completionHandler)
 
-        await MainActor.run {
-            DiagnosticsLog.shared.add("Benachrichtigung angetippt: \(route ?? "ohne Ziel"), Aktion \(action)")
-            if action.hasPrefix("energy."), let value = Int(action.dropFirst("energy.".count)) {
-                Self.saveMiddayEnergy(value, deliveredAt: delivered)
-            } else if action == UNNotificationDefaultActionIdentifier {
-                self.pendingRoute = route
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                NotificationRouter.shared.handle(action: action, route: route, deliveredAt: delivered)
             }
+            completion.call()
+        }
+    }
+
+    private func handle(action: String, route: String?, deliveredAt delivered: Date) {
+        DiagnosticsLog.shared.add("Benachrichtigung angetippt: \(route ?? "ohne Ziel"), Aktion \(action)")
+        if action.hasPrefix("energy."), let value = Int(action.dropFirst("energy.".count)) {
+            Self.saveMiddayEnergy(value, deliveredAt: delivered)
+        } else if action == UNNotificationDefaultActionIdentifier {
+            pendingRoute = route
         }
     }
 
@@ -68,5 +82,18 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         } catch {
             DiagnosticsLog.shared.add("Test-Benachrichtigung fehlgeschlagen: \(error.localizedDescription)")
         }
+    }
+}
+
+/// Carries the system's completion handler to the main queue. It is only ever called there, exactly once.
+nonisolated private struct MainThreadCompletion: @unchecked Sendable {
+    private let handler: () -> Void
+
+    init(_ handler: @escaping () -> Void) {
+        self.handler = handler
+    }
+
+    func call() {
+        handler()
     }
 }

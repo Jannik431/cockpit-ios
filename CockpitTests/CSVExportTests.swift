@@ -30,7 +30,7 @@ struct CSVExportTests {
         let row = lines([ExportDay(day: day)])[1]
         #expect(row.hasPrefix("2026-11-24,"))
         #expect(row.split(separator: ",", omittingEmptySubsequences: false).count == CSVExport.columns.count)
-        #expect(CSVExport.row(for: ExportDay(day: day), calendar: berlin) == ["datum": "2026-11-24", "schema_version": "1"])
+        #expect(CSVExport.row(for: ExportDay(day: day), calendar: berlin) == ["datum": "2026-11-24", "schema_version": "2"])
         #expect(!row.contains(",0,"))
     }
 
@@ -98,13 +98,13 @@ struct CSVExportTests {
         #expect(Array(header[(version + 1)...]) == [
             "fieber", "symptome_zeit", "knie_rote_flagge", "knie_rote_flagge_art",
             "einheit_1", "minuten_1", "rpe_1", "einheit_2", "minuten_2", "rpe_2", "einheit_3", "minuten_3", "rpe_3",
-            "kaffee_tassen", "stehen_sitzen_lang", "muskelkater",
+            "kaffee_tassen", "stehen_sitzen_lang", "muskelkater", "stress",
         ])
     }
 
     @Test func feverSymptomTimingRedFlagsPostureAndSoreness() {
         var export = ExportDay(day: day)
-        export.morning = ["illness": .int(2), "symptoms": .list([0, 3]), "muscle_soreness": .int(5)]
+        export.morning = ["illness": .int(2), "symptoms": .list([0, 3]), "muscle_soreness_level": .int(5), "stress_level": .int(2)]
         export.evening = ["symptoms_time": .int(2), "knee_red_flag": .bool(true), "knee_red_flag_types": .list([0, 6]),
                           "long_static_posture": .bool(true), "caffeine_drinks": .int(3), "last_caffeine_time": .time(14 * 60)]
         #expect(value("fieber", in: export) == "1")
@@ -112,15 +112,18 @@ struct CSVExportTests {
         #expect(value("knie_rote_flagge", in: export) == "1")
         #expect(value("knie_rote_flagge_art", in: export) == "wegknicken;nachtschmerz")
         #expect(value("stehen_sitzen_lang", in: export) == "1")
-        #expect(value("muskelkater", in: export) == "2")
+        #expect(value("muskelkater", in: export) == "5")
+        #expect(value("stress", in: export) == "2")
         #expect(value("kaffee_tassen", in: export) == "3")
         #expect(value("kaffee", in: export) == "1")
         #expect(value("letzter_kaffee_uhrzeit", in: export) == "14:00")
 
-        export.morning = ["illness": .int(0), "muscle_soreness": .int(7)]
+        export.morning = ["illness": .int(0), "muscle_soreness": .int(7), "stress": .int(2)]
         export.evening = ["knee_red_flag": .bool(false), "caffeine_drinks": .int(0), "last_caffeine_time": .time(9 * 60)]
         #expect(value("fieber", in: export) == "0")
-        #expect(value("muskelkater", in: export) == "0")
+        // Older answers (7 = none / relaxed) are turned around: 7 → 1, 2 → 6.
+        #expect(value("muskelkater", in: export) == "1")
+        #expect(value("stress", in: export) == "6")
         #expect(value("knie_rote_flagge", in: export) == "0")
         #expect(value("knie_rote_flagge_art", in: export) == nil)
         #expect(value("kaffee", in: export) == "0")

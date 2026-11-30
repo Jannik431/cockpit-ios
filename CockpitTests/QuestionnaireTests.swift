@@ -56,6 +56,15 @@ struct QuestionCatalogTests {
         #expect(cleaned["symptoms"] == nil)
     }
 
+    @Test func stressAndSorenessFromOlderVersionsAreTurnedAround() {
+        let upgraded = QuestionCatalog.upgraded(["stress": .int(6), "muscle_soreness": .int(1), "energy": .int(4)])
+        #expect(upgraded["stress_level"] == .int(2))
+        #expect(upgraded["muscle_soreness_level"] == .int(7))
+        #expect(upgraded["stress"] == .int(6))
+        // An answer on the new scale wins.
+        #expect(QuestionCatalog.upgraded(["stress": .int(6), "stress_level": .int(5)])["stress_level"] == .int(5))
+    }
+
     @Test func answersOfOlderVersionsAreKeptWhenSaving() {
         let cleaned = QuestionCatalog.cleaned(["pain_knee_left_evening": .int(3), "alcohol_drinks": .int(0)], phase: .evening)
         #expect(cleaned["pain_knee_left_evening"] == .int(3))

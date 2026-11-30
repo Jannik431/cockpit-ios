@@ -76,8 +76,10 @@ nonisolated struct Question: Sendable, Identifiable, Equatable {
 ///      symptoms after illness, energy at noon (`energy_midday`, own phase).
 /// - 3: evening: caffeine as number of drinks (`caffeine_drinks`, replaces `caffeine_today`),
 ///      symptom timing, knee red flags, long standing/sitting.
+/// - 4: stress and muscle soreness turned around to 1 = low, 7 = strong (`stress_level`, `muscle_soreness_level`,
+///      replacing `stress` and `muscle_soreness`, where 7 meant relaxed / none). Older answers are converted on read.
 nonisolated enum QuestionCatalog {
-    static let version = 3
+    static let version = 4
 
     /// Knee red flags. Titles for the app; `redFlagExportKeys` (same order) for the export.
     static let redFlags = ["Wegknicken", "Instabil", "Schwellung", "Drehschmerz", "Blockade", "Kniescheibe", "Nachtschmerz"]
@@ -104,10 +106,10 @@ nonisolated enum QuestionCatalog {
                  kind: .scale(range: 1...7, low: "sehr schlecht", high: "sehr gut")),
         Question(id: "energy", phase: .morning, section: "Befinden", title: "Energie",
                  kind: .scale(range: 1...7, low: "erschöpft", high: "voller Energie")),
-        Question(id: "muscle_soreness", phase: .morning, section: "Befinden", title: "Muskelkater",
-                 kind: .scale(range: 1...7, low: "stark", high: "keiner")),
-        Question(id: "stress", phase: .morning, section: "Befinden", title: "Stress",
-                 kind: .scale(range: 1...7, low: "sehr gestresst", high: "entspannt")),
+        Question(id: "muscle_soreness_level", phase: .morning, section: "Befinden", title: "Muskelkater",
+                 kind: .scale(range: 1...7, low: "keiner", high: "stark")),
+        Question(id: "stress_level", phase: .morning, section: "Befinden", title: "Stress",
+                 kind: .scale(range: 1...7, low: "kein Stress", high: "sehr gestresst")),
         Question(id: "training_motivation", phase: .morning, section: "Befinden", title: "Lust auf Training",
                  kind: .scale(range: 1...7, low: "keine", high: "sehr groß")),
         Question(id: "illness", phase: .morning, section: "Befinden", title: "Krankheitszeichen",
@@ -159,7 +161,21 @@ nonisolated enum QuestionCatalog {
     ]
 
     /// IDs of earlier versions that are no longer asked. Their stored answers are kept as they are.
-    static let retiredIDs: Set<String> = ["pain_knee_left_evening", "pain_knee_right_evening", "caffeine_today"]
+    static let retiredIDs: Set<String> = [
+        "pain_knee_left_evening", "pain_knee_right_evening", "caffeine_today", "stress", "muscle_soreness",
+    ]
+
+    /// Answers of retired questions whose meaning lives on under a new ID, converted to the new scale.
+    /// v1–v3 `stress` (7 = relaxed) and `muscle_soreness` (7 = none) become 1 = low, 7 = strong.
+    static func upgraded(_ answers: [String: AnswerValue]) -> [String: AnswerValue] {
+        var result = answers
+        for (old, new) in [("stress", "stress_level"), ("muscle_soreness", "muscle_soreness_level")] {
+            if result[new] == nil, let value = answers[old]?.intValue, (1...7).contains(value) {
+                result[new] = .int(8 - value)
+            }
+        }
+        return result
+    }
 
     /// Verbal anchors of the 0–10 pain scale.
     static func painLabel(_ value: Int) -> String {

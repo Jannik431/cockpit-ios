@@ -95,8 +95,8 @@ enum PreviewData {
             entry.save(answers: [
                 "sleep_quality": .int(isToday ? 4 : 5),
                 "energy": .int(isToday ? 4 : 5),
-                "muscle_soreness": .int(5),
-                "stress": .int(5),
+                "muscle_soreness_level": .int(3),
+                "stress_level": .int(3),
                 "training_motivation": .int(6),
                 "illness": .int(0),
                 "pain_knee_left_morning": .int(0),
