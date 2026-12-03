@@ -99,7 +99,20 @@ struct CSVExportTests {
             "fieber", "symptome_zeit", "knie_rote_flagge", "knie_rote_flagge_art",
             "einheit_1", "minuten_1", "rpe_1", "einheit_2", "minuten_2", "rpe_2", "einheit_3", "minuten_3", "rpe_3",
             "kaffee_tassen", "stehen_sitzen_lang", "muskelkater", "stress",
+            "schulter_belastung_links", "schulter_belastung_rechts", "ellenbogen_belastung",
         ])
+    }
+
+    @Test func shoulderAndElbowUnderLoadAreTheDaysMaximum() {
+        var export = ExportDay(day: day)
+        export.sessions = [
+            ExportSession(kind: .gym, rpe: 6, durationMin: 60, shoulderPainLeft: 2, elbowPain: 0),
+            ExportSession(kind: .handball, rpe: 7, durationMin: 90, shoulderPainLeft: 1, shoulderPainRight: 4, elbowPain: 3),
+        ]
+        #expect(value("schulter_belastung_links", in: export) == "2")
+        #expect(value("schulter_belastung_rechts", in: export) == "4")
+        #expect(value("ellenbogen_belastung", in: export) == "3")
+        #expect(value("knie_belastung_links", in: export) == nil)
     }
 
     @Test func feverSymptomTimingRedFlagsPostureAndSoreness() {

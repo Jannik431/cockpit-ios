@@ -136,6 +136,9 @@ final class ExportService {
                     throwVolume: session.throwVolume,
                     kneePainLeft: session.kneePainLeft,
                     kneePainRight: session.kneePainRight,
+                    shoulderPainLeft: session.shoulderPainLeft,
+                    shoulderPainRight: session.shoulderPainRight,
+                    elbowPain: session.elbowPain,
                     minutesPlayed: session.minutesPlayed,
                     planUnit: session.effectivePlanUnit
                 ))

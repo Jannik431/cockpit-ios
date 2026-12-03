@@ -25,6 +25,10 @@ final class CompletedSession {
     var minutesPlayed: Int?
     /// Unit from the training plan (`SessionScales.planUnits`), e.g. "A" or "Spiel". Added in schema V3.
     var planUnit: String?
+    /// Shoulder and elbow pain during the session, 0–10. Added in schema V4 (scales version 4).
+    var shoulderPainLeft: Int?
+    var shoulderPainRight: Int?
+    var elbowPain: Int?
     /// Linked Apple Health workouts; empty for sessions logged without the watch.
     var workoutIDs: [UUID]
     var scalesVersion: Int

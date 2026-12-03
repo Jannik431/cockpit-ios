@@ -200,6 +200,36 @@ struct QuestionnaireStoreTests {
         #expect(session.effectivePlanUnit == "Spiel")
     }
 
+    @Test func v3StoreMigratesToV4KeepingSessions() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("migration-v3-\(UUID().uuidString).store")
+        defer {
+            for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
+        }
+        let day = Calendar.current.startOfDay(for: .now)
+
+        do {
+            let v3 = Schema(versionedSchema: CockpitSchemaV3.self)
+            let container = try ModelContainer(for: v3, configurations: ModelConfiguration(schema: v3, url: url))
+            let context = ModelContext(container)
+            let session = CockpitSchemaV3.CompletedSession(day: day, start: day, end: day.addingTimeInterval(3600),
+                                                           kind: "gym", durationMin: 60, workoutIDs: [])
+            session.sessionRPE = 7
+            session.planUnit = "B"
+            session.kneePainLeft = 2
+            context.insert(session)
+            try context.save()
+        }
+
+        let v4 = Persistence.currentSchema
+        let migrated = try Persistence.open(schema: v4, configuration: ModelConfiguration(schema: v4, url: url))
+        let session = try #require(try ModelContext(migrated).fetch(FetchDescriptor<CompletedSession>()).first)
+        #expect(session.sessionRPE == 7)
+        #expect(session.planUnit == "B")
+        #expect(session.kneePainLeft == 2)
+        #expect(session.shoulderPainLeft == nil)
+        #expect(session.elbowPain == nil)
+    }
+
     @Test func versionedSchemaStoresEntriesAndSessions() throws {
         let schema = Persistence.currentSchema
         let container = try ModelContainer(

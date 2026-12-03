@@ -20,6 +20,9 @@ nonisolated struct ExportSession: Sendable {
     var throwVolume: Int?
     var kneePainLeft: Int?
     var kneePainRight: Int?
+    var shoulderPainLeft: Int?
+    var shoulderPainRight: Int?
+    var elbowPain: Int?
     var minutesPlayed: Int?
     /// Unit from the training plan, e.g. "A" or "Spiel"; `nil` if unknown.
     var planUnit: String?
@@ -52,6 +55,7 @@ nonisolated enum CSVExport {
         "einheit_3", "minuten_3", "rpe_3",
         "kaffee_tassen", "stehen_sitzen_lang", "muskelkater",
         "stress",
+        "schulter_belastung_links", "schulter_belastung_rechts", "ellenbogen_belastung",
     ]
 
     /// Session columns that always exist; days with more sessions add further groups at the very end.
@@ -93,6 +97,9 @@ nonisolated enum CSVExport {
         row["knie_alltag_rechts"] = int(day.evening, "knee_daily_right")
         row["knie_belastung_links"] = day.sessions.compactMap(\.kneePainLeft).max().map(String.init)
         row["knie_belastung_rechts"] = day.sessions.compactMap(\.kneePainRight).max().map(String.init)
+        row["schulter_belastung_links"] = day.sessions.compactMap(\.shoulderPainLeft).max().map(String.init)
+        row["schulter_belastung_rechts"] = day.sessions.compactMap(\.shoulderPainRight).max().map(String.init)
+        row["ellenbogen_belastung"] = day.sessions.compactMap(\.elbowPain).max().map(String.init)
         row["schulter_links"] = int(day.morning, "pain_shoulder_left_morning")
         row["schulter_rechts"] = int(day.morning, "pain_shoulder_right_morning")
         row["ruecken"] = int(day.morning, "pain_back_morning")

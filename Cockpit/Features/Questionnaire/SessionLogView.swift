@@ -23,6 +23,9 @@ struct SessionLogView: View {
     @State private var throwVolume: Int?
     @State private var kneeLeft: Int?
     @State private var kneeRight: Int?
+    @State private var shoulderLeft: Int?
+    @State private var shoulderRight: Int?
+    @State private var elbow: Int?
     @State private var minutesPlayed: Int?
     @State private var note = ""
     @State private var loaded = false
@@ -73,15 +76,21 @@ struct SessionLogView: View {
                 }
 
                 Section {
-                    kneeRow("Knie links", value: $kneeLeft)
-                    kneeRow("Knie rechts", value: $kneeRight)
+                    painRow("Knie links", value: $kneeLeft)
+                    painRow("Knie rechts", value: $kneeRight)
+                    painRow("Schulter links", value: $shoulderLeft)
+                    painRow("Schulter rechts", value: $shoulderRight)
+                    painRow("Ellenbogen", value: $elbow)
                 } header: {
                     HStack {
-                        Text("Knie während der Einheit")
+                        Text("Beschwerden während der Einheit")
                         Spacer()
                         Button("Keine Beschwerden") {
                             kneeLeft = 0
                             kneeRight = 0
+                            shoulderLeft = 0
+                            shoulderRight = 0
+                            elbow = 0
                         }
                         .font(.caption.weight(.semibold))
                         .textCase(nil)
@@ -159,6 +168,9 @@ struct SessionLogView: View {
             throwVolume = existing.throwVolume
             kneeLeft = existing.kneePainLeft
             kneeRight = existing.kneePainRight
+            shoulderLeft = existing.shoulderPainLeft
+            shoulderRight = existing.shoulderPainRight
+            elbow = existing.elbowPain
             minutesPlayed = existing.minutesPlayed
             note = existing.note ?? ""
         } else if let suggested = draft.suggested {
@@ -189,7 +201,7 @@ struct SessionLogView: View {
         }
     }
 
-    private func kneeRow(_ title: String, value: Binding<Int?>) -> some View {
+    private func painRow(_ title: String, value: Binding<Int?>) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
@@ -239,6 +251,9 @@ struct SessionLogView: View {
         session.minutesPlayed = kind == .handball && matchIndex == 1 ? minutesPlayed : nil
         session.kneePainLeft = kneeLeft
         session.kneePainRight = kneeRight
+        session.shoulderPainLeft = shoulderLeft
+        session.shoulderPainRight = shoulderRight
+        session.elbowPain = elbow
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         session.note = trimmed.isEmpty ? nil : trimmed
         session.scalesVersion = SessionScales.version

@@ -6,8 +6,9 @@ import Foundation
 /// - 1: kind, duration, session RPE, handball match/practice, throwing volume.
 /// - 2: knee pain during the session (left/right, 0–10), minutes played in a match.
 /// - 3: unit from the training plan (`planUnit`); the session kind is derived from it.
+/// - 4: shoulder (left/right) and elbow pain during the session, 0–10.
 nonisolated enum SessionScales {
-    static let version = 3
+    static let version = 4
 
     /// Units of the training plan. The texts are stored and exported as they are.
     static let planUnits = ["A", "A-moderat", "A_kurz", "B", "C", "C-Light", "C-kurz", "D", "Plyo2", "Handball", "Spiel", "Sonstiges"]
