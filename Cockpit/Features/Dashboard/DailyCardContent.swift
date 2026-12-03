@@ -462,7 +462,7 @@ private struct TrainingCard: View {
                 }
                 Spacer()
                 if !rows.isEmpty {
-                    Text("Gedrückt halten für mehr")
+                    Text("Lang drücken: mehr")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }

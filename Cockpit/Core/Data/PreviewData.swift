@@ -83,6 +83,7 @@ enum PreviewData {
         let session = CompletedSession(day: gym.day, start: gym.start, end: gym.end, kind: .gym,
                                        durationMin: 65, workoutIDs: [gymWorkoutID])
         session.sessionRPE = 6
+        session.planUnit = "B"
         return [session]
     }
 
@@ -92,10 +93,11 @@ enum PreviewData {
             let i = Double(index)
             let isToday = index == count - 1
             let entry = QuestionnaireEntry(day: day, phase: .morning, now: now)
-            entry.save(answers: [
+            var answers: [String: AnswerValue] = [
                 "sleep_quality": .int(isToday ? 4 : 5),
                 "energy": .int(isToday ? 4 : 5),
                 "muscle_soreness_level": .int(3),
+                "muscle_soreness_region": .list([0]),
                 "stress_level": .int(3),
                 "training_motivation": .int(6),
                 "illness": .int(0),
@@ -106,7 +108,12 @@ enum PreviewData {
                 "pain_back_morning": .int(0),
                 "pain_elbow_morning": .int(0),
                 "hrv_rmssd_zepp": .double(isToday ? 38 : (44 * exp(0.12 * sin(i * 1.1))).rounded()),
-            ], note: nil, now: now)
+            ]
+            // Synthetic weigh-ins on the suggested days, slowly going down.
+            if QuestionCatalog.weighInWeekdays.contains(calendar.component(.weekday, from: day)) {
+                answers["body_weight"] = .double(((86.8 - i * 0.03 + 0.4 * sin(i * 1.7)) * 10).rounded() / 10)
+            }
+            entry.save(answers: answers, note: nil, now: now)
             return entry
         }
     }
