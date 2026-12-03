@@ -38,9 +38,9 @@ struct QuestionCatalogTests {
                     continue
                 }
             case .countAbove:
-                guard case .count = parent?.kind else {
-                    Issue.record("\(question.id) depends on a non-count question")
-                    continue
+                switch parent?.kind {
+                case .count, .scale: break
+                default: Issue.record("\(question.id) depends on a non-numeric question")
                 }
             }
         }
@@ -228,6 +228,39 @@ struct QuestionnaireStoreTests {
         #expect(session.kneePainLeft == 2)
         #expect(session.shoulderPainLeft == nil)
         #expect(session.elbowPain == nil)
+    }
+
+    @Test func sorenessRegionOnlyWithSoreness() {
+        let region = QuestionCatalog.question("muscle_soreness_region")!
+        #expect(!QuestionCatalog.isVisible(region, answers: ["muscle_soreness_level": .int(1)]))
+        #expect(QuestionCatalog.isVisible(region, answers: ["muscle_soreness_level": .int(2)]))
+    }
+
+    @Test func v4StoreMigratesToV5KeepingSessions() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("migration-v4-\(UUID().uuidString).store")
+        defer {
+            for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
+        }
+        let day = Calendar.current.startOfDay(for: .now)
+
+        do {
+            let v4 = Schema(versionedSchema: CockpitSchemaV4.self)
+            let container = try ModelContainer(for: v4, configurations: ModelConfiguration(schema: v4, url: url))
+            let context = ModelContext(container)
+            let session = CockpitSchemaV4.CompletedSession(day: day, start: day, end: day.addingTimeInterval(3600),
+                                                           kind: "gym", durationMin: 60, workoutIDs: [])
+            session.sessionRPE = 7
+            session.shoulderPainLeft = 3
+            context.insert(session)
+            try context.save()
+        }
+
+        let v5 = Persistence.currentSchema
+        let migrated = try Persistence.open(schema: v5, configuration: ModelConfiguration(schema: v5, url: url))
+        let session = try #require(try ModelContext(migrated).fetch(FetchDescriptor<CompletedSession>()).first)
+        #expect(session.sessionRPE == 7)
+        #expect(session.shoulderPainLeft == 3)
+        #expect(session.shoulderTriggers.isEmpty)
     }
 
     @Test func versionedSchemaStoresEntriesAndSessions() throws {

@@ -524,6 +524,7 @@ private struct TrainingCard: View {
         var parts = [MetricsFormat.timeRange(row.start, row.end), ExplorerFormat.duration(minutes: row.minutes)]
         if let count = row.suggested?.workoutIDs.count, count > 1 { parts.append("\(count) Teile") }
         if row.suggested == nil { parts.append("ohne Uhr") }
+        if row.log?.isMatch == true, row.log?.minutesPlayed == nil { parts.append("Spielminuten fehlen") }
         return parts.joined(separator: " · ")
     }
 }

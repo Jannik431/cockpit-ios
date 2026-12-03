@@ -2,14 +2,15 @@ import Foundation
 import SwiftData
 
 /// Current schema. Every model change needs a new `VersionedSchema`, a frozen copy of the changed models
-/// (see `CockpitSchemaV1` … `CockpitSchemaV3`) and a migration stage, because questionnaire answers and
+/// (see `CockpitSchemaV1` … `CockpitSchemaV4`) and a migration stage, because questionnaire answers and
 /// session RPE cannot be re-imported.
 ///
 /// - V2: `HealthWorkout.isHidden`; `CompletedSession.kneePainLeft/Right`, `minutesPlayed`.
 /// - V3: `CompletedSession.planUnit`.
 /// - V4: `CompletedSession.shoulderPainLeft/Right`, `elbowPain`.
-enum CockpitSchemaV4: VersionedSchema {
-    static var versionIdentifier: Schema.Version { Schema.Version(4, 0, 0) }
+/// - V5: `CompletedSession.shoulderTriggersRaw`.
+enum CockpitSchemaV5: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(5, 0, 0) }
 
     static var models: [any PersistentModel.Type] {
         [DailyMetrics.self, HealthWorkout.self, QuestionnaireEntry.self, CompletedSession.self]
@@ -17,13 +18,14 @@ enum CockpitSchemaV4: VersionedSchema {
 }
 
 enum CockpitMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [CockpitSchemaV1.self, CockpitSchemaV2.self, CockpitSchemaV3.self, CockpitSchemaV4.self] }
+    static var schemas: [any VersionedSchema.Type] { [CockpitSchemaV1.self, CockpitSchemaV2.self, CockpitSchemaV3.self, CockpitSchemaV4.self, CockpitSchemaV5.self] }
 
     static var stages: [MigrationStage] {
         [
             .lightweight(fromVersion: CockpitSchemaV1.self, toVersion: CockpitSchemaV2.self),
             .lightweight(fromVersion: CockpitSchemaV2.self, toVersion: CockpitSchemaV3.self),
             .lightweight(fromVersion: CockpitSchemaV3.self, toVersion: CockpitSchemaV4.self),
+            .lightweight(fromVersion: CockpitSchemaV4.self, toVersion: CockpitSchemaV5.self),
         ]
     }
 }
@@ -33,7 +35,7 @@ enum Persistence {
 
     static let container: ModelContainer = makeContainer()
 
-    static var currentSchema: Schema { Schema(versionedSchema: CockpitSchemaV4.self) }
+    static var currentSchema: Schema { Schema(versionedSchema: CockpitSchemaV5.self) }
 
     private static func makeContainer() -> ModelContainer {
         let schema = currentSchema
@@ -67,7 +69,7 @@ enum Persistence {
     /// Copies the existing store once per schema version before SwiftData migrates it,
     /// to `Application Support/Backups/before-schema-<version>/`. Never overwritten, never deleted automatically.
     private static func backUpBeforeMigration(storeURL: URL) {
-        let version = CockpitSchemaV4.versionIdentifier
+        let version = CockpitSchemaV5.versionIdentifier
         let key = "backupBeforeSchema\(version.major)"
         let fileManager = FileManager.default
         guard !UserDefaults.standard.bool(forKey: key), fileManager.fileExists(atPath: storeURL.path) else { return }

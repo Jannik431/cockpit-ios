@@ -26,6 +26,7 @@ struct SessionLogView: View {
     @State private var shoulderLeft: Int?
     @State private var shoulderRight: Int?
     @State private var elbow: Int?
+    @State private var shoulderTriggers: Set<Int> = []
     @State private var minutesPlayed: Int?
     @State private var note = ""
     @State private var loaded = false
@@ -81,6 +82,14 @@ struct SessionLogView: View {
                     painRow("Schulter links", value: $shoulderLeft)
                     painRow("Schulter rechts", value: $shoulderRight)
                     painRow("Ellenbogen", value: $elbow)
+                    if (shoulderLeft ?? 0) > 0 || (shoulderRight ?? 0) > 0 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Schulter: Auslöser")
+                                .font(.body.weight(.medium))
+                            MultiChoiceButtons(options: SessionScales.shoulderTriggers, selection: $shoulderTriggers)
+                        }
+                        .padding(.vertical, 4)
+                    }
                 } header: {
                     HStack {
                         Text("Beschwerden während der Einheit")
@@ -102,6 +111,11 @@ struct SessionLogView: View {
                         if matchIndex == 1 {
                             Stepper(value: Binding(get: { minutesPlayed ?? 0 }, set: { minutesPlayed = $0 }), in: 0...120, step: 5) {
                                 LabeledContent("Spielminuten", value: minutesPlayed.map { "\($0) min" } ?? "nicht angegeben")
+                            }
+                            if minutesPlayed == nil {
+                                Label("Bitte die Spielminuten eintragen.", systemImage: "exclamationmark.circle")
+                                    .font(.footnote)
+                                    .foregroundStyle(.orange)
                             }
                         }
                         VStack(alignment: .leading, spacing: 8) {
@@ -171,6 +185,7 @@ struct SessionLogView: View {
             shoulderLeft = existing.shoulderPainLeft
             shoulderRight = existing.shoulderPainRight
             elbow = existing.elbowPain
+            shoulderTriggers = Set(existing.shoulderTriggers.compactMap { SessionScales.shoulderTriggers.firstIndex(of: $0) })
             minutesPlayed = existing.minutesPlayed
             note = existing.note ?? ""
         } else if let suggested = draft.suggested {
@@ -254,6 +269,8 @@ struct SessionLogView: View {
         session.shoulderPainLeft = shoulderLeft
         session.shoulderPainRight = shoulderRight
         session.elbowPain = elbow
+        let shoulderHurt = (shoulderLeft ?? 0) > 0 || (shoulderRight ?? 0) > 0
+        session.shoulderTriggers = shoulderHurt ? shoulderTriggers.sorted().map { SessionScales.shoulderTriggers[$0] } : []
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         session.note = trimmed.isEmpty ? nil : trimmed
         session.scalesVersion = SessionScales.version

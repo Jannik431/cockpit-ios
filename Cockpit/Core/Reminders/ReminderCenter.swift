@@ -78,7 +78,8 @@ final class ReminderCenter {
             guard let key = session.workoutIDs.first?.uuidString else { return nil }
             let log = logs.first { $0.matches(session) }
             return SessionReminderInput(key: key, kind: log?.sessionKind ?? session.kind, start: session.start,
-                                        end: session.end, hasRPE: log?.sessionRPE != nil)
+                                        end: session.end, hasRPE: log?.sessionRPE != nil,
+                                        matchMinutesMissing: log?.isMatch == true && log?.minutesPlayed == nil)
         }
 
         var notified = notifiedSessions(now: now)

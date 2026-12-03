@@ -28,7 +28,7 @@ struct WeightView: View {
 
                 if points.isEmpty {
                     ContentUnavailableView("Noch keine Wiegung", systemImage: "scalemass",
-                                           description: Text("Das Gewicht trägst du im Morgen-Check ein, am besten Mo, Mi und Fr vor dem Frühstück."))
+                                           description: Text("Das Gewicht trägst du im Morgen-Check ein, am besten Mo, Mi, Fr und So vor dem Frühstück."))
                 } else {
                     chart
                         .frame(height: 220)

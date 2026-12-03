@@ -100,7 +100,34 @@ struct CSVExportTests {
             "einheit_1", "minuten_1", "rpe_1", "einheit_2", "minuten_2", "rpe_2", "einheit_3", "minuten_3", "rpe_3",
             "kaffee_tassen", "stehen_sitzen_lang", "muskelkater", "stress",
             "schulter_belastung_links", "schulter_belastung_rechts", "ellenbogen_belastung",
+            "schulter_ausloeser", "muskelkater_region", "hrv_messart", "einschlafzeit",
+            "einheit_4", "minuten_4", "rpe_4",
         ])
+    }
+
+    @Test func planningAdditions() {
+        var export = ExportDay(day: day)
+        export.morning = ["illness": .int(0), "muscle_soreness_level": .int(4), "muscle_soreness_region": .list([0, 4]),
+                          "hrv_rmssd_zepp": .double(42)]
+        export.sessions = [
+            ExportSession(kind: .gym, rpe: 6, durationMin: 60, shoulderPainLeft: 3, planUnit: "A-moderat", shoulderTriggers: ["Klimmzug", "Bank"]),
+            ExportSession(kind: .handball, rpe: 7, durationMin: 90, shoulderPainRight: 2, planUnit: "Spiel", shoulderTriggers: ["Wurf"]),
+        ]
+        export.sleepOnset = berlin.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 0, minute: 20))
+        #expect(value("symptome", in: export) == "keine")
+        #expect(value("symptome_zeit", in: export) == "keine")
+        #expect(value("muskelkater_region", in: export) == "Beine|Arme")
+        #expect(value("hrv_messart", in: export) == "Zepp")
+        #expect(value("schulter_ausloeser", in: export) == "Bank|Klimmzug|Wurf")
+        #expect(value("einheit_1", in: export) == "A")
+        #expect(value("einheit_2", in: export) == "Spiel")
+        #expect(value("einschlafzeit", in: export) == "00:20")
+
+        export.morning = ["illness": .int(1), "muscle_soreness_level": .int(1), "muscle_soreness_region": .list([0])]
+        #expect(value("symptome", in: export) == nil)
+        #expect(value("symptome_zeit", in: export) == nil)
+        #expect(value("muskelkater_region", in: export) == nil)
+        #expect(value("hrv_messart", in: export) == nil)
     }
 
     @Test func shoulderAndElbowUnderLoadAreTheDaysMaximum() {
@@ -151,7 +178,7 @@ struct CSVExportTests {
             ExportSession(kind: .handball, rpe: 8, durationMin: 70, planUnit: "Spiel"),
             ExportSession(kind: .other, rpe: 3, durationMin: 20, planUnit: "Sonstiges"),
         ]
-        #expect(value("einheit_1", in: export) == "A-moderat")
+        #expect(value("einheit_1", in: export) == "A")  // older unit mapped to the fixed set
         #expect(value("minuten_1", in: export) == "60")
         #expect(value("rpe_1", in: export) == "6")
         #expect(value("einheit_2", in: export) == nil)

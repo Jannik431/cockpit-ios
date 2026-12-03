@@ -35,6 +35,8 @@ nonisolated struct SessionReminderInput: Sendable, Equatable {
     let start: Date
     let end: Date
     let hasRPE: Bool
+    /// Logged as a match, but without minutes played.
+    var matchMinutesMissing = false
 }
 
 nonisolated struct SessionReminderPlan: Sendable, Equatable {
@@ -110,8 +112,23 @@ nonisolated enum ReminderPlanner {
         var plan = SessionReminderPlan()
         for session in sessions {
             let id = sessionPrefix + session.key
+            let minutesID = id + ".minutes"
             if session.hasRPE {
                 plan.cancel.append(id)
+                // Match day: RPE is there, but the minutes played are missing.
+                if session.matchMinutesMissing {
+                    let key = session.key + ".minutes"
+                    let due = max(session.end.addingTimeInterval(SessionScales.rpeDelay), now.addingTimeInterval(60))
+                    if !notified.contains(key) {
+                        plan.schedule.append(PlannedReminder(
+                            id: minutesID, date: due, title: "Spielminuten fehlen",
+                            body: "Wie viele Minuten hast du im Spiel \(clock(session.start))–\(clock(session.end)) gespielt?",
+                            route: ReminderRoute.session(session.key)))
+                        plan.markNotified.append(key)
+                    }
+                } else {
+                    plan.cancel.append(minutesID)
+                }
                 continue
             }
             let due = session.end.addingTimeInterval(SessionScales.rpeDelay)
@@ -130,7 +147,7 @@ nonisolated enum ReminderPlanner {
     private static func reminder(for session: SessionReminderInput, id: String, date: Date) -> PlannedReminder {
         let time = "\(clock(session.start))–\(clock(session.end))"
         let body = session.kind == .handball
-            ? "Session-RPE und Wurfvolumen für \(time) eintragen."
+            ? "Session-RPE, Wurfvolumen und bei Spielen die Spielminuten für \(time) eintragen."
             : "Session-RPE für \(time) eintragen."
         return PlannedReminder(id: id, date: date, title: "Wie anstrengend war \(session.kind.title)?",
                                body: body, route: ReminderRoute.session(session.key))

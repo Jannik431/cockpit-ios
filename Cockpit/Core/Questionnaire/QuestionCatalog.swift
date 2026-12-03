@@ -44,7 +44,7 @@ nonisolated enum QuestionCondition: Sendable, Equatable {
     case yes(String)
     /// The choice question was answered with something other than the given index.
     case choiceNot(String, Int)
-    /// The count question was answered with more than the given number.
+    /// The count or scale question was answered with more than the given number.
     case countAbove(String, Int)
 
     var parentID: String {
@@ -78,8 +78,12 @@ nonisolated struct Question: Sendable, Identifiable, Equatable {
 ///      symptom timing, knee red flags, long standing/sitting.
 /// - 4: stress and muscle soreness turned around to 1 = low, 7 = strong (`stress_level`, `muscle_soreness_level`,
 ///      replacing `stress` and `muscle_soreness`, where 7 meant relaxed / none). Older answers are converted on read.
+/// - 5: muscle soreness region (`muscle_soreness_region`), asked when soreness is above 1 (1 = none).
 nonisolated enum QuestionCatalog {
-    static let version = 4
+    static let version = 5
+
+    /// Muscle soreness regions; the texts are also the export values.
+    static let sorenessRegions = ["Beine", "Oberkörper", "Schulter", "Rücken", "Arme"]
 
     /// Knee red flags. Titles for the app; `redFlagExportKeys` (same order) for the export.
     static let redFlags = ["Wegknicken", "Instabil", "Schwellung", "Drehschmerz", "Blockade", "Kniescheibe", "Nachtschmerz"]
@@ -108,6 +112,8 @@ nonisolated enum QuestionCatalog {
                  kind: .scale(range: 1...7, low: "erschöpft", high: "voller Energie")),
         Question(id: "muscle_soreness_level", phase: .morning, section: "Befinden", title: "Muskelkater",
                  kind: .scale(range: 1...7, low: "keiner", high: "stark")),
+        Question(id: "muscle_soreness_region", phase: .morning, section: "Befinden", title: "Muskelkater wo",
+                 kind: .multiChoice(sorenessRegions), shownIf: .countAbove("muscle_soreness_level", 1)),
         Question(id: "stress_level", phase: .morning, section: "Befinden", title: "Stress",
                  kind: .scale(range: 1...7, low: "kein Stress", high: "sehr gestresst")),
         Question(id: "training_motivation", phase: .morning, section: "Befinden", title: "Lust auf Training",
@@ -188,8 +194,8 @@ nonisolated enum QuestionCatalog {
         }
     }
 
-    /// Weekdays (Calendar: 1 = Sunday) on which weighing is suggested.
-    static let weighInWeekdays: Set<Int> = [2, 4, 6]
+    /// Weekdays (Calendar: 1 = Sunday) on which weighing is suggested: Mon, Wed, Fri, Sun.
+    static let weighInWeekdays: Set<Int> = [1, 2, 4, 6]
 
     static func questions(for phase: CheckInPhase) -> [Question] {
         questions.filter { $0.phase == phase }

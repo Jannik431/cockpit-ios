@@ -29,6 +29,8 @@ final class CompletedSession {
     var shoulderPainLeft: Int?
     var shoulderPainRight: Int?
     var elbowPain: Int?
+    /// What triggered shoulder pain (`SessionScales.shoulderTriggers`), joined with "|". Added in schema V5.
+    var shoulderTriggersRaw: String?
     /// Linked Apple Health workouts; empty for sessions logged without the watch.
     var workoutIDs: [UUID]
     var scalesVersion: Int
@@ -49,6 +51,11 @@ final class CompletedSession {
     }
 
     var sessionKind: SessionKind { SessionKind(rawValue: kind) ?? .other }
+
+    var shoulderTriggers: [String] {
+        get { shoulderTriggersRaw?.split(separator: "|").map(String.init) ?? [] }
+        set { shoulderTriggersRaw = newValue.isEmpty ? nil : newValue.joined(separator: "|") }
+    }
 
     /// The plan unit, or for older logs the best guess from kind and match flag.
     var effectivePlanUnit: String? { planUnit ?? SessionScales.planUnit(kind: sessionKind, isMatch: isMatch) }

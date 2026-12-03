@@ -111,6 +111,10 @@ final class ExportService {
             var export = ExportDay(day: day)
             export.asleepMin = metricsByDay[day]?.asleepMin
             export.restingHR = metricsByDay[day]?.restingHR
+            // Falling asleep in the evening of this day: the start of the night that ends on the next morning.
+            if let next = calendar.date(byAdding: .day, value: 1, to: day) {
+                export.sleepOnset = metricsByDay[next]?.sleepOnset
+            }
             for entry in entriesByDay[day] ?? [] {
                 switch entry.checkInPhase {
                 case .morning: export.morning = entry.answers
@@ -140,7 +144,8 @@ final class ExportService {
                     shoulderPainRight: session.shoulderPainRight,
                     elbowPain: session.elbowPain,
                     minutesPlayed: session.minutesPlayed,
-                    planUnit: session.effectivePlanUnit
+                    planUnit: session.effectivePlanUnit,
+                    shoulderTriggers: session.shoulderTriggers
                 ))
                 if let note = session.note { export.notes.append("\(session.effectivePlanUnit ?? session.sessionKind.title): \(note)") }
             }

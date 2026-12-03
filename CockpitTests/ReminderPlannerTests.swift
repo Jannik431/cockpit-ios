@@ -33,10 +33,10 @@ struct ReminderPlannerTests {
         #expect(todays(reminders).isEmpty)
     }
 
-    @Test func weighInOnlyOnMondayWednesdayFriday() {
+    @Test func weighInOnMondayWednesdayFridaySunday() {
         let reminders = ReminderPlanner.dailyReminders(now: date(16, 7), status: [:], calendar: berlin)
         let weekdays = Set(reminders.filter { $0.route == ReminderRoute.weighIn }.map { berlin.component(.weekday, from: $0.date) })
-        #expect(weekdays == [2, 4, 6])
+        #expect(weekdays == [1, 2, 4, 6])
         #expect(reminders.count <= 64)
     }
 
@@ -71,9 +71,25 @@ struct ReminderPlannerTests {
         #expect(foreground.markNotified == ["w1"])
     }
 
+    @Test func matchWithoutMinutesGetsOneReminder() {
+        var match = session(end: date(16, 20), hasRPE: true)
+        match.matchMinutesMissing = true
+        let plan = ReminderPlanner.sessionReminders([match], notified: [], now: date(16, 20, 10), inForeground: false)
+        #expect(plan.schedule.map(\.id) == [ReminderPlanner.sessionPrefix + "w1.minutes"])
+        #expect(plan.schedule.first?.date == date(16, 20, 30))
+        #expect(plan.markNotified == ["w1.minutes"])
+
+        let again = ReminderPlanner.sessionReminders([match], notified: ["w1.minutes"], now: date(16, 20, 15), inForeground: false)
+        #expect(again.schedule.isEmpty)
+
+        match.matchMinutesMissing = false
+        let done = ReminderPlanner.sessionReminders([match], notified: ["w1.minutes"], now: date(16, 21), inForeground: false)
+        #expect(done.cancel.contains(ReminderPlanner.sessionPrefix + "w1.minutes"))
+    }
+
     @Test func loggedSessionCancelsItsReminder() {
         let plan = ReminderPlanner.sessionReminders([session(end: date(16, 20), hasRPE: true, kind: .gym)], notified: [], now: date(16, 20, 5), inForeground: false)
         #expect(plan.schedule.isEmpty)
-        #expect(plan.cancel == [ReminderPlanner.sessionPrefix + "w1"])
+        #expect(plan.cancel.contains(ReminderPlanner.sessionPrefix + "w1"))
     }
 }

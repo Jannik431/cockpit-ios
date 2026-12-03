@@ -7,11 +7,23 @@ import Foundation
 /// - 2: knee pain during the session (left/right, 0–10), minutes played in a match.
 /// - 3: unit from the training plan (`planUnit`); the session kind is derived from it.
 /// - 4: shoulder (left/right) and elbow pain during the session, 0–10.
+/// - 5: fixed plan units (A, B, C, C-Light, D, Handball, Spiel, Sonstiges); shoulder pain trigger.
 nonisolated enum SessionScales {
-    static let version = 4
+    static let version = 5
 
-    /// Units of the training plan. The texts are stored and exported as they are.
-    static let planUnits = ["A", "A-moderat", "A_kurz", "B", "C", "C-Light", "C-kurz", "D", "Plyo2", "Handball", "Spiel", "Sonstiges"]
+    /// Units of the training plan, as fixed by the planning. Stored and exported as they are.
+    static let planUnits = ["A", "B", "C", "C-Light", "D", "Handball", "Spiel", "Sonstiges"]
+
+    /// Units of scales 3–4 that are no longer offered, mapped to the fixed set for the export.
+    static let legacyPlanUnits = ["A-moderat": "A", "A_kurz": "A", "C-kurz": "C", "Plyo2": "Sonstiges"]
+
+    /// The unit as the export expects it (one of `planUnits`).
+    static func exportPlanUnit(_ unit: String) -> String {
+        legacyPlanUnits[unit] ?? unit
+    }
+
+    /// What triggered shoulder pain; the texts are also the export values.
+    static let shoulderTriggers = ["Bank", "Klimmzug", "Wurf", "Sonstiges"]
 
     static func kind(forPlanUnit unit: String) -> SessionKind {
         switch unit {

@@ -10,6 +10,8 @@ nonisolated struct ExportDay: Sendable {
     var evening: [String: AnswerValue] = [:]
     var notes: [String] = []
     var sessions: [ExportSession] = []
+    /// When sleep started in the night after this day (evening of this day, possibly after midnight).
+    var sleepOnset: Date?
 }
 
 nonisolated struct ExportSession: Sendable {
@@ -26,6 +28,8 @@ nonisolated struct ExportSession: Sendable {
     var minutesPlayed: Int?
     /// Unit from the training plan, e.g. "A" or "Spiel"; `nil` if unknown.
     var planUnit: String?
+    /// What triggered shoulder pain (`SessionScales.shoulderTriggers`).
+    var shoulderTriggers: [String] = []
 }
 
 /// The daily CSV read by the training planning (spec, section 7).
@@ -56,10 +60,12 @@ nonisolated enum CSVExport {
         "kaffee_tassen", "stehen_sitzen_lang", "muskelkater",
         "stress",
         "schulter_belastung_links", "schulter_belastung_rechts", "ellenbogen_belastung",
+        "schulter_ausloeser", "muskelkater_region", "hrv_messart", "einschlafzeit",
+        "einheit_4", "minuten_4", "rpe_4",
     ]
 
     /// Session columns that always exist; days with more sessions add further groups at the very end.
-    static let fixedSessionGroups = 3
+    static let fixedSessionGroups = 4
 
     static func sessionColumns(_ number: Int) -> [String] {
         ["einheit_\(number)", "minuten_\(number)", "rpe_\(number)"]
@@ -121,6 +127,8 @@ nonisolated enum CSVExport {
         if let indices = day.morning["symptoms"]?.listValue, !indices.isEmpty {
             row["symptome"] = indices.compactMap { QuestionCatalog.symptoms.indices.contains($0) ? QuestionCatalog.symptoms[$0] : nil }
                 .joined(separator: ";")
+        } else if day.morning["illness"]?.intValue == 0 {
+            row["symptome"] = "keine"
         }
 
         // Evening.
@@ -153,7 +161,7 @@ nonisolated enum CSVExport {
         // Sessions in order of start: plan unit, minutes, RPE.
         for (index, session) in day.sessions.enumerated() {
             let columns = sessionColumns(index + 1)
-            row[columns[0]] = session.planUnit
+            row[columns[0]] = session.planUnit.map(SessionScales.exportPlanUnit)
             row[columns[1]] = "\(session.durationMin)"
             row[columns[2]] = session.rpe.map(String.init)
         }
@@ -166,6 +174,8 @@ nonisolated enum CSVExport {
         }
         if let index = day.evening["symptoms_time"]?.intValue, QuestionCatalog.symptomTimes.indices.contains(index) {
             row["symptome_zeit"] = QuestionCatalog.symptomTimes[index]
+        } else if day.morning["illness"]?.intValue == 0 {
+            row["symptome_zeit"] = "keine"
         }
 
         // Knee red flags (evening).
@@ -186,6 +196,25 @@ nonisolated enum CSVExport {
         let morning = QuestionCatalog.upgraded(day.morning)
         row["muskelkater"] = int(morning, "muscle_soreness_level")
         row["stress"] = int(morning, "stress_level")
+        if let soreness = morning["muscle_soreness_level"]?.intValue, soreness > 1,
+           let indices = morning["muscle_soreness_region"]?.listValue, !indices.isEmpty {
+            row["muskelkater_region"] = indices
+                .compactMap { QuestionCatalog.sorenessRegions.indices.contains($0) ? QuestionCatalog.sorenessRegions[$0] : nil }
+                .joined(separator: "|")
+        }
+
+        // Shoulder pain triggers of the day's sessions, in fixed order.
+        let triggers = Set(day.sessions.flatMap(\.shoulderTriggers))
+        let orderedTriggers = SessionScales.shoulderTriggers.filter(triggers.contains)
+        row["schulter_ausloeser"] = orderedTriggers.isEmpty ? nil : orderedTriggers.joined(separator: "|")
+
+        // HRV in `hrv_rmssd_ms` only ever comes from the Zepp app (RMSSD), never from Apple Health (SDNN).
+        if row["hrv_rmssd_ms"] != nil { row["hrv_messart"] = "Zepp" }
+
+        if let onset = day.sleepOnset {
+            let parts = calendar.dateComponents([.hour, .minute], from: onset)
+            row["einschlafzeit"] = String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0)
+        }
 
         return row.compactMapValues { $0 }
     }

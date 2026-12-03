@@ -62,6 +62,11 @@ final class DailyMetrics {
         return (try? JSONDecoder().decode([HRVSample].self, from: hrvSamplesJSON)) ?? []
     }
 
+    /// Start of the first asleep stage of the night (falls back to "in bed" without stage data).
+    var sleepOnset: Date? {
+        sleepSegments.filter { $0.sleepStage?.isAsleep == true }.map(\.start).min() ?? inBedStart
+    }
+
     var sleepSegments: [SleepSegment] {
         guard let sleepSegmentsJSON else { return [] }
         return (try? JSONDecoder().decode([SleepSegment].self, from: sleepSegmentsJSON)) ?? []
