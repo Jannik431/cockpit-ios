@@ -172,7 +172,9 @@ nonisolated enum CSVExport {
             let ticked = day.morning["symptoms"]?.listValue ?? []
             row["fieber"] = illness > 0 && feverIndex.map(ticked.contains) == true ? "1" : "0"
         }
-        if let index = day.evening["symptoms_time"]?.intValue, QuestionCatalog.symptomTimes.indices.contains(index) {
+        // Symptom timing: the last answer of the evening; older answers carried over (see `QuestionCatalog.upgraded`).
+        if let index = QuestionCatalog.upgraded(day.evening)["symptoms_time_of_day"]?.intValue,
+           QuestionCatalog.symptomTimes.indices.contains(index) {
             row["symptome_zeit"] = QuestionCatalog.symptomTimes[index]
         } else if day.morning["illness"]?.intValue == 0 {
             row["symptome_zeit"] = "keine"

@@ -80,8 +80,9 @@ nonisolated struct Question: Sendable, Identifiable, Equatable {
 ///      replacing `stress` and `muscle_soreness`, whose labels said 7 = relaxed / none). The user had always
 ///      answered the old questions as 1 = low, 7 = strong, so older answers are taken over unchanged on read.
 /// - 5: muscle soreness region (`muscle_soreness_region`), asked when soreness is above 1 (1 = none).
+/// - 6: symptom timing with "tagsüber" (`symptoms_time_of_day`, replaces `symptoms_time`; old answers carried over).
 nonisolated enum QuestionCatalog {
-    static let version = 5
+    static let version = 6
 
     /// Muscle soreness regions; the texts are also the export values.
     static let sorenessRegions = ["Beine", "Oberkörper", "Schulter", "Rücken", "Arme"]
@@ -91,7 +92,10 @@ nonisolated enum QuestionCatalog {
     static let redFlagExportKeys = ["wegknicken", "instabil", "schwellung", "drehschmerz", "blockade", "kniescheibe", "nachtschmerz"]
 
     /// Symptom timing; the option texts are also the export values.
-    static let symptomTimes = ["keine", "morgens", "ganztags"]
+    static let symptomTimes = ["keine", "morgens", "tagsüber", "ganztags"]
+
+    /// Options of the retired `symptoms_time` (v3–v5), mapped to indices of `symptomTimes`.
+    private static let legacySymptomTimes = [0: 0, 1: 1, 2: 3]
 
     static let painRegions: [(id: String, title: String)] = [
         ("knee_left", "Knie links"),
@@ -149,8 +153,8 @@ nonisolated enum QuestionCatalog {
     ] + painRegions.filter { !$0.id.hasPrefix("knee") }.map { region in
         Question(id: "pain_\(region.id)_evening", phase: .evening, section: "Beschwerden abends", title: region.title, kind: .pain)
     } + [
-        Question(id: "symptoms_time", phase: .evening, section: "Beschwerden abends", title: "Krankheitssymptome heute",
-                 kind: .choice(symptomTimes)),
+        Question(id: "symptoms_time_of_day", phase: .evening, section: "Beschwerden abends", title: "Krankheitssymptome heute",
+                 kind: .choice(symptomTimes), hint: "„tagsüber“ = erst nach dem Morgen aufgetreten"),
         Question(id: "long_static_posture", phase: .evening, section: "Alltag", title: "Lange gestanden oder gesessen",
                  kind: .yesNo, hint: "Mehr als 2 Stunden am Stück"),
         Question(id: "food_amount", phase: .evening, section: "Ernährung", title: "Gegessen",
@@ -170,6 +174,7 @@ nonisolated enum QuestionCatalog {
     /// IDs of earlier versions that are no longer asked. Their stored answers are kept as they are.
     static let retiredIDs: Set<String> = [
         "pain_knee_left_evening", "pain_knee_right_evening", "caffeine_today", "stress", "muscle_soreness",
+        "symptoms_time",
     ]
 
     /// Answers of retired questions whose meaning lives on under a new ID.
@@ -184,6 +189,10 @@ nonisolated enum QuestionCatalog {
             guard let original = answers[old]?.intValue, (1...7).contains(original) else { continue }
             if let current = answers[new]?.intValue, current != 8 - original { continue }
             result[new] = .int(original)
+        }
+        // v3–v5 symptom timing had no "tagsüber": carry the answer over to the new list.
+        if result["symptoms_time_of_day"] == nil, let old = answers["symptoms_time"]?.intValue, let index = legacySymptomTimes[old] {
+            result["symptoms_time_of_day"] = .int(index)
         }
         return result
     }

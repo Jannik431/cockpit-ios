@@ -52,9 +52,22 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         DiagnosticsLog.shared.add("Benachrichtigung angetippt: \(route ?? "ohne Ziel"), Aktion \(action)")
         if action.hasPrefix("energy."), let value = Int(action.dropFirst("energy.".count)) {
             Self.saveMiddayEnergy(value, deliveredAt: delivered)
+        } else if action.hasPrefix("symptoms."), let index = Int(action.dropFirst("symptoms.".count)) {
+            Self.saveSymptomTiming(index, deliveredAt: delivered)
         } else if action == UNNotificationDefaultActionIdentifier {
             pendingRoute = route
         }
+    }
+
+    /// Symptom timing from the evening notification. Later answers replace earlier ones; only the last one counts.
+    private static func saveSymptomTiming(_ index: Int, deliveredAt date: Date) {
+        guard QuestionCatalog.symptomTimes.indices.contains(index) else { return }
+        let context = Persistence.container.mainContext
+        QuestionnaireEntry.setAnswer(.int(index), for: "symptoms_time_of_day", phase: .evening,
+                                     day: LocalDay.logicalToday(date), context: context)
+        DiagnosticsLog.shared.add("Symptome aus der Benachrichtigung gespeichert: \(QuestionCatalog.symptomTimes[index])")
+        ExportService.shared.exportIfLinked(context: context)
+        Task { await ReminderCenter.shared.refresh(context: context, inForeground: false) }
     }
 
     /// Answer from the notification button, stored for the day the notification was shown.

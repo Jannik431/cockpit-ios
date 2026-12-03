@@ -12,6 +12,7 @@ nonisolated struct PlannedReminder: Sendable, Equatable {
 nonisolated enum ReminderRoute {
     static let morning = "checkin.morning"
     static let midday = "checkin.midday"
+    static let symptoms = "checkin.symptoms"
     static let evening = "checkin.evening"
     static let weighIn = "weighin"
     static let sessionPrefix = "session."
@@ -23,6 +24,7 @@ nonisolated enum ReminderRoute {
 nonisolated struct ReminderDayStatus: Sendable, Equatable {
     var morningComplete = false
     var middayAnswered = false
+    var symptomsAnswered = false
     var eveningComplete = false
     var weightEntered = false
 }
@@ -53,8 +55,12 @@ nonisolated enum ReminderPlanner {
     static let eveningTime = (hour: 22, minute: 30)
     /// Notification category with the answer buttons 1–5 for the energy at noon.
     static let middayCategory = "energy_midday"
+    static let symptomsTime = (hour: 21, minute: 0)
+    /// Notification category with the answer buttons for the symptom timing.
+    static let symptomsCategory = "symptoms_today"
     /// Daily reminders are planned this far ahead and refreshed whenever the app runs (iOS allows 64 pending).
-    static let daysAhead = 14
+    /// 10 days × up to 5 reminders stays below the 64 pending notifications iOS allows.
+    static let daysAhead = 10
 
     static let dailyPrefix = "cockpit.daily."
     static let sessionPrefix = "cockpit.session."
@@ -89,6 +95,12 @@ nonisolated enum ReminderPlanner {
                     id: dailyPrefix + "midday." + stamp, date: date, title: "Energie am Mittag",
                     body: "Wie wach bist du gerade? Lange drücken und 1–5 antippen.",
                     route: ReminderRoute.midday))
+            }
+            if !done.symptomsAnswered, let date = at(symptomsTime), date > now {
+                result.append(PlannedReminder(
+                    id: dailyPrefix + "symptoms." + stamp, date: date, title: "Hattest du heute Symptome?",
+                    body: "Lange drücken und antippen: keine, morgens, tagsüber oder ganztags.",
+                    route: ReminderRoute.symptoms))
             }
             if !done.eveningComplete, let date = at(eveningTime), date > now {
                 result.append(PlannedReminder(
@@ -164,6 +176,7 @@ nonisolated enum ReminderPlanner {
             switch route {
             case ReminderRoute.weighIn: dailyPrefix + "weighin." + stamp
             case ReminderRoute.midday: dailyPrefix + "midday." + stamp
+            case ReminderRoute.symptoms: dailyPrefix + "symptoms." + stamp
             case ReminderRoute.evening: dailyPrefix + "evening." + stamp
             default: dailyPrefix + "morning." + stamp
             }

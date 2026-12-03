@@ -200,6 +200,19 @@ struct CSVExportTests {
         #expect(value("letzter_kaffee_uhrzeit", in: export) == "13:00")
     }
 
+    @Test func symptomTimingIncludesDuringTheDay() {
+        var export = ExportDay(day: day)
+        export.evening = ["symptoms_time_of_day": .int(2)]
+        #expect(value("symptome_zeit", in: export) == "tagsüber")
+        export.evening = ["symptoms_time_of_day": .int(3)]
+        #expect(value("symptome_zeit", in: export) == "ganztags")
+        // An answer from before "tagsüber" existed: index 2 meant "ganztags".
+        export.evening = ["symptoms_time": .int(2)]
+        #expect(value("symptome_zeit", in: export) == "ganztags")
+        export.evening = ["symptoms_time": .int(1)]
+        #expect(value("symptome_zeit", in: export) == "morgens")
+    }
+
     @Test func handballBandThresholds() {
         #expect(SessionScales.handballLoadBand(rpe: 4) == "leicht")
         #expect(SessionScales.handballLoadBand(rpe: 5) == "mittel")

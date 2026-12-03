@@ -107,7 +107,7 @@ struct RootView: View {
             routeSheet = .checkIn(.morning, today)
         case ReminderRoute.midday:
             routeSheet = .checkIn(.midday, today)
-        case ReminderRoute.evening:
+        case ReminderRoute.evening, ReminderRoute.symptoms:
             routeSheet = .checkIn(.evening, today)
         default:
             guard route.hasPrefix(ReminderRoute.sessionPrefix) else {

@@ -17,7 +17,12 @@ final class ReminderCenter {
         }
         let category = UNNotificationCategory(identifier: ReminderPlanner.middayCategory, actions: actions,
                                               intentIdentifiers: [], options: [])
-        center.setNotificationCategories([category])
+        let symptomActions = QuestionCatalog.symptomTimes.enumerated().map { index, label in
+            UNNotificationAction(identifier: "symptoms.\(index)", title: label.prefix(1).uppercased() + label.dropFirst(), options: [])
+        }
+        let symptoms = UNNotificationCategory(identifier: ReminderPlanner.symptomsCategory, actions: symptomActions,
+                                              intentIdentifiers: [], options: [])
+        center.setNotificationCategories([category, symptoms])
     }
 
     func requestAuthorizationIfNeeded() async {
@@ -47,6 +52,7 @@ final class ReminderCenter {
                 day.middayAnswered = entry.answers["energy_midday"] != nil
             case .evening:
                 day.eveningComplete = entry.isComplete
+                day.symptomsAnswered = entry.answers["symptoms_time_of_day"] != nil
             case nil:
                 break
             }
@@ -65,6 +71,7 @@ final class ReminderCenter {
         if done.morningComplete { routes.append(ReminderRoute.morning) }
         if done.weightEntered { routes.append(ReminderRoute.weighIn) }
         if done.middayAnswered { routes.append(ReminderRoute.midday) }
+        if done.symptomsAnswered { routes.append(ReminderRoute.symptoms) }
         if done.eveningComplete { routes.append(ReminderRoute.evening) }
         center.removeDeliveredNotifications(withIdentifiers: ReminderPlanner.dailyIDs(for: today, routes: routes))
     }
@@ -111,6 +118,8 @@ final class ReminderCenter {
         content.threadIdentifier = reminder.route.hasPrefix(ReminderRoute.sessionPrefix) ? "sessions" : "checkins"
         if reminder.route == ReminderRoute.midday {
             content.categoryIdentifier = ReminderPlanner.middayCategory
+        } else if reminder.route == ReminderRoute.symptoms {
+            content.categoryIdentifier = ReminderPlanner.symptomsCategory
         }
 
         let trigger: UNNotificationTrigger

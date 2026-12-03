@@ -106,7 +106,7 @@ struct QuestionCatalogTests {
     @Test func caffeineTimeIsOnlyRequiredWithDrinks() {
         var answers: [String: AnswerValue] = [
             "food_amount": .int(1), "protein_ok": .bool(true), "caffeine_drinks": .int(0), "alcohol_drinks": .int(0),
-            "knee_red_flag": .bool(false), "symptoms_time": .int(0), "long_static_posture": .bool(false),
+            "knee_red_flag": .bool(false), "symptoms_time_of_day": .int(0), "long_static_posture": .bool(false),
         ]
         for question in QuestionCatalog.questions(for: .evening) where question.kind == .pain {
             answers[question.id] = .int(0)
