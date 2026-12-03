@@ -76,8 +76,9 @@ nonisolated struct Question: Sendable, Identifiable, Equatable {
 ///      symptoms after illness, energy at noon (`energy_midday`, own phase).
 /// - 3: evening: caffeine as number of drinks (`caffeine_drinks`, replaces `caffeine_today`),
 ///      symptom timing, knee red flags, long standing/sitting.
-/// - 4: stress and muscle soreness turned around to 1 = low, 7 = strong (`stress_level`, `muscle_soreness_level`,
-///      replacing `stress` and `muscle_soreness`, where 7 meant relaxed / none). Older answers are converted on read.
+/// - 4: stress and muscle soreness labelled 1 = low, 7 = strong (`stress_level`, `muscle_soreness_level`,
+///      replacing `stress` and `muscle_soreness`, whose labels said 7 = relaxed / none). The user had always
+///      answered the old questions as 1 = low, 7 = strong, so older answers are taken over unchanged on read.
 /// - 5: muscle soreness region (`muscle_soreness_region`), asked when soreness is above 1 (1 = none).
 nonisolated enum QuestionCatalog {
     static let version = 5
@@ -171,14 +172,18 @@ nonisolated enum QuestionCatalog {
         "pain_knee_left_evening", "pain_knee_right_evening", "caffeine_today", "stress", "muscle_soreness",
     ]
 
-    /// Answers of retired questions whose meaning lives on under a new ID, converted to the new scale.
-    /// v1–v3 `stress` (7 = relaxed) and `muscle_soreness` (7 = none) become 1 = low, 7 = strong.
+    /// Answers of retired questions whose meaning lives on under a new ID.
+    ///
+    /// v1–v3 `stress` and `muscle_soreness` were labelled 7 = relaxed / none, but were always answered as
+    /// 1 = low, 7 = strong, so the values are taken over unchanged. An earlier app version turned them around
+    /// (8 − value) and may have saved that result when an old entry was re-saved: a new value that is exactly
+    /// the turned-around old one is therefore replaced by the original. A new value set by hand is kept.
     static func upgraded(_ answers: [String: AnswerValue]) -> [String: AnswerValue] {
         var result = answers
         for (old, new) in [("stress", "stress_level"), ("muscle_soreness", "muscle_soreness_level")] {
-            if result[new] == nil, let value = answers[old]?.intValue, (1...7).contains(value) {
-                result[new] = .int(8 - value)
-            }
+            guard let original = answers[old]?.intValue, (1...7).contains(original) else { continue }
+            if let current = answers[new]?.intValue, current != 8 - original { continue }
+            result[new] = .int(original)
         }
         return result
     }

@@ -161,9 +161,9 @@ struct CSVExportTests {
         export.morning = ["illness": .int(0), "muscle_soreness": .int(7), "stress": .int(2)]
         export.evening = ["knee_red_flag": .bool(false), "caffeine_drinks": .int(0), "last_caffeine_time": .time(9 * 60)]
         #expect(value("fieber", in: export) == "0")
-        // Older answers (7 = none / relaxed) are turned around: 7 → 1, 2 → 6.
-        #expect(value("muskelkater", in: export) == "1")
-        #expect(value("stress", in: export) == "6")
+        // Older answers were always given as 1 = low, 7 = strong and are taken over unchanged.
+        #expect(value("muskelkater", in: export) == "7")
+        #expect(value("stress", in: export) == "2")
         #expect(value("knie_rote_flagge", in: export) == "0")
         #expect(value("knie_rote_flagge_art", in: export) == nil)
         #expect(value("kaffee", in: export) == "0")

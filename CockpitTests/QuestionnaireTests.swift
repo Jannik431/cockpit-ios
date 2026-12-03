@@ -56,13 +56,20 @@ struct QuestionCatalogTests {
         #expect(cleaned["symptoms"] == nil)
     }
 
-    @Test func stressAndSorenessFromOlderVersionsAreTurnedAround() {
-        let upgraded = QuestionCatalog.upgraded(["stress": .int(6), "muscle_soreness": .int(1), "energy": .int(4)])
-        #expect(upgraded["stress_level"] == .int(2))
-        #expect(upgraded["muscle_soreness_level"] == .int(7))
-        #expect(upgraded["stress"] == .int(6))
-        // An answer on the new scale wins.
-        #expect(QuestionCatalog.upgraded(["stress": .int(6), "stress_level": .int(5)])["stress_level"] == .int(5))
+    @Test func stressAndSorenessFromOlderVersionsAreTakenOverUnchanged() {
+        let upgraded = QuestionCatalog.upgraded(["stress": .int(1), "muscle_soreness": .int(6), "energy": .int(4)])
+        #expect(upgraded["stress_level"] == .int(1))
+        #expect(upgraded["muscle_soreness_level"] == .int(6))
+        #expect(upgraded["stress"] == .int(1))
+    }
+
+    @Test func wronglyTurnedAroundValueIsRepairedButManualChangeKept() {
+        // An earlier version stored 8 − old when an old entry was re-saved: 1 became 7.
+        #expect(QuestionCatalog.upgraded(["stress": .int(1), "stress_level": .int(7)])["stress_level"] == .int(1))
+        // Changed by hand to something else: keep it.
+        #expect(QuestionCatalog.upgraded(["stress": .int(1), "stress_level": .int(3)])["stress_level"] == .int(3))
+        // Middle value: both readings agree.
+        #expect(QuestionCatalog.upgraded(["stress": .int(4), "stress_level": .int(4)])["stress_level"] == .int(4))
     }
 
     @Test func answersOfOlderVersionsAreKeptWhenSaving() {
