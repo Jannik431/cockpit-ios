@@ -2,12 +2,17 @@
 
 A personal iOS training dashboard that reads sleep, heart rate variability and resting heart rate from Apple Health, compares them against your **own** baseline, and exports clean, versioned weekly reports for training planning.
 
-> **Status:** Phase 1 in progress. Health import, personal baselines, the daily card, check-ins, session RPE, the daily CSV export, load monitoring and the weight trend are done; the weekly report is next. See the [roadmap](#roadmap).
+> **Status:** Phase 1 in progress. Health import, personal baselines, the daily card, check-ins, session RPE, the daily CSV export, load monitoring and trends are done; the weekly report is next. See the [roadmap](#roadmap).
 
 <p align="center">
   <img src="docs/screenshots/daily-card-light.png" width="300" alt="Daily card in light mode: sleep hypnogram, HRV and resting heart rate over 10 days, each with its deviation from the personal norm">
   &nbsp;&nbsp;
   <img src="docs/screenshots/daily-card-dark.png" width="300" alt="Daily card in dark mode">
+</p>
+<p align="center">
+  <img src="docs/screenshots/load-light.png" width="300" alt="Load screen: last 7 days with zone scale, history chart by week, knee pain next to daily load">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/trends-dark.png" width="300" alt="Trends screen in dark mode: tracker HRV over 90 days with 7-day mean and norm range">
 </p>
 <p align="center"><sub>Rendered with synthetic data (<code>scripts/screenshots.sh</code>).</sub></p>
 
@@ -31,7 +36,8 @@ Wearables produce a lot of numbers, but most apps condense them into an opaque �
 | 🏋️ | **Session RPE:** Borg CR10 per session (prompted 30 min after a workout ends), session load = RPE × duration, knee pain during the session, handball match/practice, minutes played and throwing volume. Wrongly detected workouts can be hidden. | ✅ Done |
 | 🔔 | **Reminders:** local notifications for weigh-in days, the morning check, noon (answer 1–5 right in the notification) and the evening check, skipped once done. HealthKit background delivery wakes the app when a new workout arrives and schedules the RPE prompt. Tapping a notification opens the right form. | ✅ Done |
 | 📤 | **Daily CSV export:** one row per day, empty = not captured, units in column names, append-only columns. Written automatically into a file linked once via the Files app, e.g. in a cloud folder the planning reads. | ✅ Done |
-| 📈 | **Load monitoring and weight:** weekly load by session type, daily load next to knee pain, acute vs. chronic load (with a caveat on ACWR), Foster's monotony and strain, throwing volume per week; weight trend from irregular weigh-ins. | ✅ Done |
+| 📈 | **Load monitoring:** last 7 days with the share per session type and acute vs. chronic load on a zone scale (with a caveat on ACWR); history by day, week or month with tap-to-inspect; daily load next to knee pain; throwing volume per week; Foster's monotony and strain explained in plain words. | ✅ Done |
+| 📉 | **Trends:** tracker HRV (RMSSD), Apple HRV (SDNN), resting heart rate, sleep and weight over 30 days, 90 days or a year, with daily values, a 7-day mean and the personal norm range. | ✅ Done |
 | 📤 | **Weekly report:** versioned JSON + Markdown export | 🚧 Next |
 | 📅 | Import of the planned training week (CSV), session RPE, configurable rule hints | Phase 2 |
 
@@ -86,7 +92,7 @@ Requirements: macOS with Xcode 26+, [Homebrew](https://brew.sh).
 brew install xcodegen xcbeautify
 xcodegen generate
 scripts/test.sh               # build and run unit tests in the simulator
-scripts/screenshots.sh        # render the daily card with synthetic data
+scripts/screenshots.sh        # render the daily card, load and trends with synthetic data
 ```
 
 To run on an iPhone, set your own `DEVELOPMENT_TEAM` and bundle ID prefix in `project.yml`, connect the phone and run:

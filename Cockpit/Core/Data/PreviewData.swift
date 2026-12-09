@@ -87,6 +87,38 @@ enum PreviewData {
         return [session]
     }
 
+    /// Twelve weeks of logged sessions before today: gym Mon/Fri, handball Tue/Thu, match Sat.
+    /// Load slowly builds up, with a lighter week every fourth week; a few sessions lack an RPE.
+    static func history(endingAt now: Date, weeks: Int = 12, calendar: Calendar = .current) -> [CompletedSession] {
+        let today = LocalDay.start(of: now, calendar: calendar)
+        return (1...(weeks * 7)).compactMap { offset -> CompletedSession? in
+            let day = calendar.date(byAdding: .day, value: -offset, to: today)!
+            let weekday = calendar.component(.weekday, from: day)
+            let week = Double(offset / 7)
+            let deload = (offset / 7) % 4 == 2
+            let plan: (SessionKind, Int, Int, String, Bool)? = switch weekday {
+            case 2, 6: (.gym, 60, 6, weekday == 2 ? "A" : "B", false)
+            case 3, 5: (.handball, 90, 6, "Handball", false)
+            case 7: (.handball, 60, 8, "Spiel", true)
+            default: nil
+            }
+            guard let (kind, minutes, rpe, unit, isMatch) = plan else { return nil }
+            let start = calendar.date(bySettingHour: kind == .gym ? 17 : 19, minute: 0, second: 0, of: day)!
+            let duration = Int(Double(minutes) * (deload ? 0.7 : 1) * (1 - week * 0.02))
+            let session = CompletedSession(day: day, start: start, end: start.addingTimeInterval(Double(duration) * 60),
+                                           kind: kind, durationMin: duration, workoutIDs: [])
+            session.sessionRPE = offset % 17 == 4 ? nil : max(2, rpe - (deload ? 2 : 0) + (offset % 3 == 0 ? 1 : 0))
+            session.planUnit = unit
+            if kind == .handball {
+                session.isMatch = isMatch
+                session.throwVolume = isMatch ? 3 : (offset % 2 == 0 ? 1 : 2)
+                session.kneePainLeft = 0
+                session.kneePainRight = offset % 5 == 0 ? 4 : 2
+            }
+            return session
+        }
+    }
+
     /// Morning check-ins with Zepp RMSSD for the last weeks; today's morning is complete.
     static func entries(endingAt now: Date, count: Int = 25, calendar: Calendar = .current) -> [QuestionnaireEntry] {
         LocalDay.window(endingAt: now, count: count, calendar: calendar).enumerated().map { index, day in
@@ -102,12 +134,12 @@ enum PreviewData {
                 "training_motivation": .int(6),
                 "illness": .int(0),
                 "pain_knee_left_morning": .int(0),
-                "pain_knee_right_morning": .int(isToday ? 2 : 1),
+                "pain_knee_right_morning": .int(isToday ? 2 : index % 6 == 1 ? 3 : 1),
                 "pain_shoulder_left_morning": .int(0),
                 "pain_shoulder_right_morning": .int(0),
                 "pain_back_morning": .int(0),
                 "pain_elbow_morning": .int(0),
-                "hrv_rmssd_zepp": .double(isToday ? 38 : (44 * exp(0.12 * sin(i * 1.1))).rounded()),
+                "hrv_rmssd_zepp": .double(isToday ? 38 : (44 * exp(0.12 * sin(i * 1.1) + 0.06 * sin(i * 0.15))).rounded()),
             ]
             // Synthetic weigh-ins on the suggested days, slowly going down.
             if QuestionCatalog.weighInWeekdays.contains(calendar.component(.weekday, from: day)) {

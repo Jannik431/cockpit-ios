@@ -13,6 +13,24 @@ struct ChartSeriesTests {
         #expect(points.map(\.isolated) == [false, false, true, false, false])
     }
 
+    @Test func rollingMeanNeedsEnoughValuesInWindow() {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        let start = utc.date(from: DateComponents(year: 2026, month: 11, day: 1))!
+        let days = (0..<10).map { utc.date(byAdding: .day, value: $0, to: start)! }
+        // Values on days 0–4 and 9; days 5–8 missing.
+        var values: [Date: Double] = [:]
+        for (index, value) in [(0, 10.0), (1, 20), (2, 30), (3, 40), (4, 50), (9, 100)] { values[days[index]] = value }
+
+        let mean = ChartSeries.rollingMean(days: days, values: values, window: 7, minimumValues: 4, calendar: utc)
+        #expect(mean[days[2]] == nil)            // only 3 values so far
+        #expect(mean[days[3]] == 25)
+        #expect(mean[days[6]] == 30)             // days 0–6 → 10…50
+        #expect(mean[days[7]] == 35)             // days 1–7 → 20, 30, 40, 50
+        #expect(mean[days[8]] == nil)            // days 2–8 → only 30, 40, 50
+        #expect(mean[days[9]] == nil)            // days 3–9 → 40, 50, 100 → only 3 values
+    }
+
     @Test func leadingGapDoesNotCreateEmptySegment() {
         let values = [days[2]: 1.0, days[3]: 2.0]
         #expect(ChartSeries.points(days: days, values: values).map(\.segment) == [0, 0])

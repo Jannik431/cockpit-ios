@@ -18,22 +18,24 @@ struct MetricTileModel: Identifiable {
     var metric: BaselineMetric { assessment.metric }
 
     static func tiles(on day: Date, from all: [DailyMetrics], calendar: Calendar = .current) -> [MetricTileModel] {
+        BaselineMetric.dailyCard.map { make($0, on: day, values: DailyMetrics.values(for: $0, from: all), calendar: calendar) }
+    }
+
+    /// - Parameter values: metric values keyed by local day, e.g. Zepp RMSSD from the morning check.
+    static func make(_ metric: BaselineMetric, on day: Date, values: [Date: Double], calendar: Calendar = .current) -> MetricTileModel {
         let days = LocalDay.window(endingAt: day, count: chartDayCount, calendar: calendar)
-        return BaselineMetric.dailyCard.map { metric in
-            let values = DailyMetrics.values(for: metric, from: all)
-            let assessment = BaselineCalculator.assess(metric, on: day, values: values, calendar: calendar)
-            var impacts: [Date: Impact] = [:]
-            for chartDay in days {
-                impacts[chartDay] = BaselineCalculator.assess(metric, on: chartDay, values: values, calendar: calendar).impact
-            }
-            return MetricTileModel(
-                assessment: assessment,
-                points: ChartSeries.points(days: days, values: values),
-                impacts: impacts,
-                chartDays: days,
-                normRange: assessment.norm.map { BaselineCalculator.normRange($0, logScale: metric.usesLogScale) }
-            )
+        let assessment = BaselineCalculator.assess(metric, on: day, values: values, calendar: calendar)
+        var impacts: [Date: Impact] = [:]
+        for chartDay in days {
+            impacts[chartDay] = BaselineCalculator.assess(metric, on: chartDay, values: values, calendar: calendar).impact
         }
+        return MetricTileModel(
+            assessment: assessment,
+            points: ChartSeries.points(days: days, values: values),
+            impacts: impacts,
+            chartDays: days,
+            normRange: assessment.norm.map { BaselineCalculator.normRange($0, logScale: metric.usesLogScale) }
+        )
     }
 }
 
@@ -106,11 +108,11 @@ struct TileFooter: View {
 }
 
 /// HRV and resting heart rate: value plus the last 10 days.
-struct MetricTile: View {
+struct MetricTile<Accessory: View>: View {
     let model: MetricTileModel
     var detail: String?
-    /// Extra metric shown below, e.g. the Zepp RMSSD in the HRV tile.
-    var secondary: MetricAssessment?
+    /// Extra control at the bottom, e.g. the source switch of the HRV tile.
+    @ViewBuilder var accessory: Accessory
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -127,40 +129,50 @@ struct MetricTile: View {
                     .foregroundStyle(.secondary)
             }
 
-            if let secondary, secondary.value != nil || secondary.norm != nil {
-                Divider()
-                SecondaryMetricRow(assessment: secondary)
-            }
+            accessory
         }
         .card()
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText(for: model.assessment))
     }
 }
 
-/// Compact line for a second, separately normed metric.
-struct SecondaryMetricRow: View {
-    let assessment: MetricAssessment
+extension MetricTile where Accessory == EmptyView {
+    init(model: MetricTileModel, detail: String? = nil) {
+        self.init(model: model, detail: detail) { EmptyView() }
+    }
+}
+
+/// HRV tile with a switch between Zepp (RMSSD, entered by hand) and Apple Health (SDNN).
+/// The two are never mixed; each has its own norm. The choice is remembered.
+struct HRVTile: View {
+    enum Source: String {
+        case zepp
+        case apple
+    }
+
+    let apple: MetricTileModel
+    let zepp: MetricTileModel
+    var appleDetail: String?
+    @AppStorage("hrv.source") private var source: Source = .zepp
+
+    private static let options: [SegmentedTabs<Source>.Option] = [
+        .init(value: .zepp, title: "Zepp · RMSSD"),
+        .init(value: .apple, title: "Apple · SDNN"),
+    ]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Circle()
-                    .fill(assessment.impact?.tint ?? .gray)
-                    .frame(width: 7, height: 7)
-                Text(assessment.metric.shortTitle)
-                    .font(.subheadline.weight(.medium))
-                Spacer(minLength: 8)
-                Text(MetricsFormat.value(assessment.value, for: assessment.metric))
-                    .font(.subheadline.weight(.semibold))
-                    .monospacedDigit()
-            }
-            Text(MetricsFormat.assessmentLine(assessment) + " · eingetragen im Morgen-Check")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 15)
+        MetricTile(
+            model: source == .zepp ? zepp : apple,
+            detail: source == .zepp ? zeppDetail : appleDetail
+        ) {
+            SegmentedTabs(options: Self.options, selection: $source, compact: true)
+                .padding(.top, 2)
         }
-        .accessibilityElement(children: .combine)
+    }
+
+    private var zeppDetail: String? {
+        zepp.assessment.value == nil ? "Wird im Morgen-Check aus der Zepp-App übernommen." : nil
     }
 }
 

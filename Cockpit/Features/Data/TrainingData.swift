@@ -28,13 +28,32 @@ enum TrainingData {
     static func loadEntries(workouts: [HealthWorkout], logs: [CompletedSession]) -> [LoadEntry] {
         let hidden = Set(workouts.filter(\.isHidden).map(\.healthID))
         let visibleLogs = logs.filter { $0.workoutIDs.isEmpty || !Set($0.workoutIDs).isSubset(of: hidden) }
-        var entries = visibleLogs.map { LoadEntry(day: $0.day, kind: $0.sessionKind, load: $0.load, throwVolume: $0.throwVolume) }
+        var entries = visibleLogs.map { LoadEntry(day: $0.day, kind: $0.sessionKind, load: $0.load,
+                                                       throwVolume: $0.throwVolume, minutes: $0.durationMin) }
 
         let suggested = WorkoutGrouping.sessions(from: workouts.filter { !$0.isHidden }.map(\.info))
         for session in suggested where !visibleLogs.contains(where: { $0.matches(session) }) {
-            entries.append(LoadEntry(day: LocalDay.start(of: session.start), kind: session.kind, load: nil))
+            entries.append(LoadEntry(day: LocalDay.start(of: session.start), kind: session.kind, load: nil,
+                                     minutes: Int(session.activeMinutes.rounded())))
         }
         return entries
+    }
+
+    /// Highest knee pain per day (0–10), from the morning check (left/right) and from session logs.
+    /// Days without any knee answer are absent, never 0.
+    static func kneePain(entries: [QuestionnaireEntry], sessions: [CompletedSession]) -> [Date: KneeDay] {
+        var result: [Date: KneeDay] = [:]
+        for entry in entries where entry.phase == CheckInPhase.morning.rawValue {
+            let values = ["pain_knee_left_morning", "pain_knee_right_morning"].compactMap { entry.answers[$0]?.intValue }
+            if let max = values.max() { result[entry.day, default: KneeDay()].morning = max }
+        }
+        for session in sessions {
+            let values = [session.kneePainLeft, session.kneePainRight].compactMap { $0 }
+            guard let max = values.max() else { continue }
+            let current = result[session.day]?.underLoad
+            result[session.day, default: KneeDay()].underLoad = Swift.max(current ?? max, max)
+        }
+        return result
     }
 
     static func weightPoints(from entries: [QuestionnaireEntry]) -> [WeightPoint] {
@@ -44,4 +63,11 @@ enum TrainingData {
         }
         .sorted { $0.day < $1.day }
     }
+}
+
+nonisolated struct KneeDay: Sendable, Equatable {
+    var morning: Int?
+    var underLoad: Int?
+
+    var highest: Int? { [morning, underLoad].compactMap { $0 }.max() }
 }

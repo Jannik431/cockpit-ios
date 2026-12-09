@@ -55,12 +55,41 @@ struct LoadMetricsTests {
             LoadEntry(day: day(-2), kind: .handball, load: 400),        // Sunday 22 Nov → previous week
             LoadEntry(day: day(0), kind: .handball, load: nil),
         ]
-        let weeks = LoadMetrics.weeks(entries, endingAt: today, count: 2, calendar: berlin)
-        #expect(weeks.map(\.weekStart) == [day(-8), day(-1)])
+        let weeks = LoadMetrics.buckets(entries, period: .week, endingAt: today, count: 2, calendar: berlin)
+        #expect(weeks.map(\.start) == [day(-8), day(-1)])
+        #expect(weeks[1].sessions == 3)
         #expect(weeks[1].byKind == [.gym: 300, .handball: 500])
         #expect(weeks[1].unrated == 1)
         #expect(weeks[1].throwVolumes == [2: 1])
         #expect(weeks[0].total == 400)
+    }
+
+    @Test func daysAndMonthsWithMinutes() {
+        let entries = [
+            LoadEntry(day: day(0), kind: .gym, load: 300, minutes: 60),
+            LoadEntry(day: day(0), kind: .handball, load: nil, minutes: 90),
+            LoadEntry(day: day(-1), kind: .handball, load: 400),
+            LoadEntry(day: day(-24), kind: .gym, load: 200, minutes: 40),   // 31 Oct → previous month
+        ]
+        let days = LoadMetrics.buckets(entries, period: .day, endingAt: today, count: 3, calendar: berlin)
+        #expect(days.map(\.start) == [day(-2), day(-1), day(0)])
+        #expect(days.map(\.total) == [0, 400, 300])
+        #expect(days[2].minutes == 150)
+        #expect(days[2].unrated == 1)
+
+        let months = LoadMetrics.buckets(entries, period: .month, endingAt: today, count: 2, calendar: berlin)
+        #expect(months.map(\.start) == [berlin.date(from: DateComponents(year: 2026, month: 10, day: 1))!,
+                                        berlin.date(from: DateComponents(year: 2026, month: 11, day: 1))!])
+        #expect(months.map(\.total) == [200, 700])
+        #expect(months.map(\.sessions) == [1, 3])
+    }
+
+    @Test func zonesFollowCommonRanges() {
+        #expect(LoadZone(ratio: 0.5) == .low)
+        #expect(LoadZone(ratio: 0.8) == .optimal)
+        #expect(LoadZone(ratio: 1.3) == .optimal)
+        #expect(LoadZone(ratio: 1.4) == .elevated)
+        #expect(LoadZone(ratio: 1.6) == .high)
     }
 }
 

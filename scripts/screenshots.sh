@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Renders the daily card with synthetic data (light + dark) into docs/screenshots.
+# Renders the daily card, load and trends screens with synthetic data (light + dark) into docs/screenshots.
 # Usage: scripts/screenshots.sh [simulator name]   (default: first available iPhone simulator)
 set -euo pipefail
 cd "$(dirname "$0")/.."

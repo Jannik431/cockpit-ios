@@ -31,6 +31,50 @@ struct ScreenshotTests {
         try render(view, name: "daily-card-\(scheme == .dark ? "dark" : "light")")
     }
 
+    @Test(.enabled(if: directory != nil), arguments: [ColorScheme.light, .dark])
+    func loadScreen(scheme: ColorScheme) throws {
+        let now = Calendar.current.date(bySettingHour: 21, minute: 15, second: 0, of: .now)!
+        let today = LocalDay.logicalToday(now)
+        let sessions = PreviewData.history(endingAt: now) + PreviewData.sessions(on: now)
+        let workouts = PreviewData.workouts(on: now)
+        let entries = TrainingData.loadEntries(workouts: workouts, logs: sessions)
+        let view = LoadDashboard(
+            entries: entries,
+            knee: TrainingData.kneePain(entries: PreviewData.entries(endingAt: now, count: 30), sessions: sessions),
+            today: today,
+            firstDay: entries.map(\.day).min() ?? today
+        )
+        try render(screen(view, title: "Belastung", scheme: scheme), name: "load-\(scheme == .dark ? "dark" : "light")")
+    }
+
+    @Test(.enabled(if: directory != nil), arguments: [ColorScheme.light, .dark])
+    func trendsScreen(scheme: ColorScheme) throws {
+        let now = Calendar.current.date(bySettingHour: 21, minute: 15, second: 0, of: .now)!
+        let view = TrendsDashboard(
+            days: PreviewData.days(endingAt: now, count: 120),
+            entries: PreviewData.entries(endingAt: now, count: 120),
+            today: LocalDay.logicalToday(now),
+            metric: .constant(.zeppHRV)
+        )
+        try render(screen(view, title: "Trends", scheme: scheme), name: "trends-\(scheme == .dark ? "dark" : "light")")
+    }
+
+    /// Large title plus content, the way the tab looks without the navigation bar.
+    private func screen(_ content: some View, title: String, scheme: ColorScheme) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.largeTitle.bold())
+                .padding(.top, 8)
+            content
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 12)
+        .frame(width: 393)
+        .background(Theme.screenBackground)
+        .environment(\.colorScheme, scheme)
+        .environment(\.locale, Locale(identifier: "de_DE"))
+    }
+
     /// Answer controls of the morning check (the real sheet is a Form, which ImageRenderer cannot draw).
     @Test(.enabled(if: directory != nil))
     func morningCheckControls() throws {

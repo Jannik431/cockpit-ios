@@ -1,13 +1,21 @@
 import SwiftUI
 
-/// Visual language of the daily card.
+/// Visual language of the app.
 /// Deviations are coloured by their likely effect (`Impact`): green, yellow, orange.
 enum Theme {
     static let screenBackground = Color(uiColor: .systemGroupedBackground)
     static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
+    /// Thin outline that separates cards from the background, mostly visible in dark mode.
+    static let cardBorder = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(white: 0, alpha: 0.04) })
+    /// Background of the selected segment in `SegmentedTabs`.
+    static let selectedSegment = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray3 : .white })
     static let cardRadius: CGFloat = 22
     static let cardPadding: CGFloat = 16
     static let spacing: CGFloat = 14
+    /// Large numbers use the rounded system font everywhere.
+    static func number(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
+        .system(style, design: .rounded, weight: weight)
+    }
 }
 
 extension BaselineMetric {
@@ -31,9 +39,9 @@ extension BaselineMetric {
     var shortTitle: String {
         switch self {
         case .sleep: "Schlaf"
-        case .hrv: "HRV"
+        case .hrv: "HRV · Apple"
         case .restingHR: "Ruhepuls"
-        case .zeppRMSSD: "Zepp (RMSSD)"
+        case .zeppRMSSD: "HRV · Zepp"
         }
     }
 }
@@ -105,6 +113,48 @@ extension SessionKind {
         case .other: "figure.mixed.cardio"
         }
     }
+
+    /// Series colour in load charts; deliberately not green/yellow/orange, which mean "impact".
+    var tint: Color {
+        switch self {
+        case .gym: .indigo
+        case .handball: .cyan
+        case .other: .pink
+        }
+    }
+}
+
+extension LoadZone {
+    var title: String {
+        switch self {
+        case .low: "Weniger als gewohnt"
+        case .optimal: "Im gewohnten Rahmen"
+        case .elevated: "Erhöht"
+        case .high: "Sprung nach oben"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .low:
+            "Die letzten 7 Tage liegen deutlich unter deinem 4-Wochen-Schnitt. Kurz ist das Erholung, auf Dauer sinkt die Belastbarkeit."
+        case .optimal:
+            "Die letzten 7 Tage passen zu dem, was du aus den letzten 4 Wochen gewohnt bist."
+        case .elevated:
+            "Die letzten 7 Tage liegen spürbar über deinem Schnitt. Knie und Schulter gut im Blick behalten."
+        case .high:
+            "Deutlich mehr als gewohnt. Große Sprünge gelten als Verletzungsrisiko, die nächsten Tage eher dosieren."
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .low: .blue
+        case .optimal: .green
+        case .elevated: .yellow
+        case .high: .orange
+        }
+    }
 }
 
 struct CardStyle: ViewModifier {
@@ -113,6 +163,10 @@ struct CardStyle: ViewModifier {
             .padding(Theme.cardPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.cardRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: Theme.cardRadius)
+                    .strokeBorder(Theme.cardBorder, lineWidth: 1)
+            }
     }
 }
 

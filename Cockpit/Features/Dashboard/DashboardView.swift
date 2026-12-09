@@ -78,8 +78,11 @@ struct DashboardView: View {
                     deleteLog: { pendingAction = .delete($0) },
                     openLink: { link in
                         switch link {
-                        case .load: openTab(.load)
-                        case .weight: openTab(.weight)
+                        case .load:
+                            openTab(.load)
+                        case .trends(let metric):
+                            UserDefaults.standard.set(metric.rawValue, forKey: TrendMetric.storageKey)
+                            openTab(.trends)
                         }
                     }
                 )

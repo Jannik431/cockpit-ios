@@ -12,6 +12,19 @@ nonisolated struct ChartPoint: Sendable, Equatable, Identifiable {
 }
 
 nonisolated enum ChartSeries {
+    /// Mean of the values in the `window` days up to and including each day.
+    /// Days with fewer than `minimumValues` values in their window get no mean (a gap, not an estimate).
+    static func rollingMean(days: [Date], values: [Date: Double], window: Int = 7, minimumValues: Int = 4,
+                            calendar: Calendar = .current) -> [Date: Double] {
+        var result: [Date: Double] = [:]
+        for day in days {
+            let windowValues = LocalDay.window(endingAt: day, count: window, calendar: calendar).compactMap { values[$0] }
+            guard windowValues.count >= minimumValues else { continue }
+            result[day] = windowValues.reduce(0, +) / Double(windowValues.count)
+        }
+        return result
+    }
+
     static func points(days: [Date], values: [Date: Double]) -> [ChartPoint] {
         var raw: [(day: Date, value: Double, segment: Int)] = []
         var segment = 0

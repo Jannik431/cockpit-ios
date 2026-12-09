@@ -4,11 +4,11 @@ import SwiftUI
 enum AppTab: Hashable {
     case today
     case load
-    case weight
+    case trends
     case data
 }
 
-/// Tab bar: daily card, load monitoring, weight, data tools.
+/// Tab bar: daily card, load monitoring, trends (HRV, resting HR, sleep, weight), data tools.
 /// Also opens the form a tapped notification points to, from the top level, so it works on every tab.
 struct RootView: View {
     private enum RouteSheet: Identifiable {
@@ -38,12 +38,12 @@ struct RootView: View {
                 .tag(AppTab.today)
 
             NavigationStack { LoadView() }
-                .tabItem { Label("Belastung", systemImage: "chart.bar") }
+                .tabItem { Label("Belastung", systemImage: "flame") }
                 .tag(AppTab.load)
 
-            NavigationStack { WeightView() }
-                .tabItem { Label("Gewicht", systemImage: "scalemass") }
-                .tag(AppTab.weight)
+            NavigationStack { TrendsView() }
+                .tabItem { Label("Trends", systemImage: "chart.xyaxis.line") }
+                .tag(AppTab.trends)
 
             NavigationStack { DataHubView() }
                 .tabItem { Label("Daten", systemImage: "tray.full") }

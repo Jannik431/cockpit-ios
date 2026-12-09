@@ -3,7 +3,7 @@ import SwiftUI
 /// Where the daily card can lead.
 enum DashboardLink: Hashable {
     case load
-    case weight
+    case trends(TrendMetric)
 }
 
 /// The daily card for one day, independent of SwiftData queries and HealthKit so it can be previewed and rendered with synthetic data.
@@ -43,9 +43,8 @@ struct DailyCardContent: View {
         }
     }
 
-    private var zeppAssessment: MetricAssessment {
-        let morning = entries.filter { $0.phase == CheckInPhase.morning.rawValue }
-        return BaselineCalculator.assess(.zeppRMSSD, on: shownDay, values: QuestionnaireEntry.values(of: "hrv_rmssd_zepp", from: morning))
+    private var zeppModel: MetricTileModel {
+        MetricTileModel.make(.zeppRMSSD, on: shownDay, values: TrendMetric.zeppHRV.values(days: [], entries: entries))
     }
 
     var body: some View {
@@ -78,7 +77,7 @@ struct DailyCardContent: View {
                 case .sleep:
                     SleepTile(assessment: model.assessment, night: dayMetrics)
                 case .hrv:
-                    MetricTile(model: model, detail: hrvDetail, secondary: zeppAssessment)
+                    HRVTile(apple: model, zepp: zeppModel, appleDetail: hrvDetail)
                 default:
                     MetricTile(model: model)
                 }
@@ -537,17 +536,17 @@ private struct HistoryCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            linkRow(.load, systemImage: "chart.bar.fill", tint: .green, title: "Belastung", subtitle: loadSubtitle)
+            linkRow(.load, systemImage: "flame.fill", tint: .accentColor, title: "Belastung", subtitle: loadSubtitle)
             Divider()
                 .padding(.leading, 48)
-            linkRow(.weight, systemImage: "scalemass.fill", tint: .blue, title: "Gewicht", subtitle: weightSubtitle)
+            linkRow(.trends(.weight), systemImage: "scalemass.fill", tint: .blue, title: "Gewicht", subtitle: weightSubtitle)
         }
         .card()
     }
 
     private var loadSubtitle: String {
         var text = "7 Tage: \(MetricsFormat.load(load.acute)) AU"
-        if let ratio = load.ratio { text += " · Akut:Chronisch \(ExplorerFormat.number(ratio, digits: 2))" }
+        if let zone = load.zone { text += " · \(zone.title)" }
         if load.unrated > 0 { text += " · \(load.unrated) ohne RPE" }
         return text
     }
