@@ -249,7 +249,7 @@ Regeln: Schema nur additiv erweitern; fehlende Werte `null`, nie 0; Qualitätshi
 **Phase 2 – Plan und Logging:**
 - 2.0 Formate abstimmen (`plan_*.json`, `training_log.csv`), Drive-Lesetest, Plan laden mit lokaler Kopie.
 - 2.1 Plan anzeigen (umgesetzt): Karte „Plan heute“ mit Einheit, Übungen (Pflicht/optional, Superset, Soll-Werte), Knie-Ampel, aktiven Regeln und Bedingungen als Hinweis mit Alternative; noch offene flexible Einheiten der Woche; Wochenansicht; Einheit beim RPE aus dem Tagesplan vorausgewählt; Warnung auf „Heute“ 48 h vor Ablauf der App-Signatur und Erinnerung am Vorabend um 19 Uhr.
-- 2.2 Logging pro Übung (vorausgefüllt aus Plan und letztem Mal), `training_log.csv` mit Wiederherstellung und Schrumpfschutz; einige Wochen parallel zur Tabelle.
+- 2.2 Logging pro Übung (umgesetzt): „Training eintragen“ an der Plan-Karte, je Übung Gewicht (±2,5 kg oder getippt), Wiederholungen je Satz, RIR des letzten Satzes, Notiz oder „entfallen“; vorausgefüllt aus Plan und letztem Mal (gleiche Übung und Rolle), Status automatisch, e1RM und Vorschlag fürs nächste Mal nach `progression`. Datenmodell `ExerciseLog` als Schema V6. `training_log.csv` wird nach jeder Übung geschrieben, nie mit weniger Zeilen; beim Verknüpfen werden fehlende Einträge aus der Datei übernommen. Den Schrumpfschutz hat jetzt auch der Tages-Export. Einige Wochen parallel zur Tabelle.
 - 2.3 Verlauf pro Übung (Gewicht, Wdh, e1RM), optional Übernahme der Altdaten aus der Tabelle.
 *Abnahme:* Eine Trainingswoche wird ausschließlich in der App geloggt, und die Planung kann daraus ohne Nacharbeit die nächste Woche planen.
 

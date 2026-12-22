@@ -11,11 +11,13 @@ struct DashboardView: View {
         case checkIn(CheckInPhase, Date)
         case session(SessionDraft)
         case planWeek
+        case workout(PlanSession, Date)
 
         var id: String {
             switch self {
             case .method: "method"
             case .planWeek: "planWeek"
+            case .workout(let session, let day): "workout-\(session.id)-\(day.timeIntervalSince1970)"
             case .checkIn(let phase, let day): "checkIn-\(phase.rawValue)-\(day.timeIntervalSince1970)"
             case .session(let draft): "session-\(draft.id)"
             }
@@ -51,6 +53,7 @@ struct DashboardView: View {
     @Query(sort: \HealthWorkout.start) private var workouts: [HealthWorkout]
     @Query(sort: \QuestionnaireEntry.day, order: .reverse) private var entries: [QuestionnaireEntry]
     @Query(sort: \CompletedSession.start) private var sessions: [CompletedSession]
+    @Query private var exerciseLogs: [ExerciseLog]
 
     private var shownDay: Date { selectedDay ?? LocalDay.logicalToday(now) }
 
@@ -65,6 +68,7 @@ struct DashboardView: View {
                     entries: entries,
                     sessions: sessions,
                     plan: planStore.currentDocument,
+                    exerciseLogs: exerciseLogs,
                     appExpiresAt: Self.appExpiresAt,
                     syncState: sync.state,
                     lastSync: sync.lastRun,
@@ -91,7 +95,8 @@ struct DashboardView: View {
                             openTab(.trends)
                         }
                     },
-                    openPlanWeek: { sheet = .planWeek }
+                    openPlanWeek: { sheet = .planWeek },
+                    openWorkout: { sheet = .workout($0, shownDay) }
                 )
                 .id(shownDay)
                 .transition(.push(from: slideEdge))
@@ -108,6 +113,11 @@ struct DashboardView: View {
                 case .method: MethodSheet()
                 case .checkIn(let phase, let day): CheckInView(phase: phase, day: day)
                 case .session(let draft): SessionLogView(draft: draft)
+                case .workout(let session, let day):
+                    if let plan = planStore.currentDocument {
+                        WorkoutLogView(session: session, plan: plan, day: day,
+                                       readiness: TrainingData.planReadiness(on: day, entries: entries, sessions: sessions))
+                    }
                 case .planWeek:
                     if let plan = planStore.currentDocument {
                         NavigationStack {
@@ -200,6 +210,8 @@ struct DashboardView: View {
         await sync.run(context: context)
         await ReminderCenter.shared.refresh(context: context, inForeground: scenePhase == .active)
         ExportService.shared.exportIfLinked(context: context)
+        // Catches up a write that failed in the gym (e.g. offline).
+        TrainingLogService.shared.exportIfLinked(context: context)
     }
 
     private func afterChange() {

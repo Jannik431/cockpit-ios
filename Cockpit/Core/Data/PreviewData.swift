@@ -143,6 +143,22 @@ enum PreviewData {
         return try! PlanDocument.decode(Data(json.utf8))
     }
 
+    /// Two exercises of today's synthetic plan session already entered.
+    static func exerciseLogs(on now: Date, calendar: Calendar = .current) -> [ExerciseLog] {
+        let today = LocalDay.logicalToday(now, calendar: calendar)
+        let warmup = ExerciseLog(day: today, planUnit: "A", sessionID: "w17-a", itemID: "w17-a-1", order: 0,
+                                 exerciseID: "warmup", exerciseName: "Aufwärmen", measure: "check", status: .asPlanned)
+        warmup.setsDone = 1
+        let top = ExerciseLog(day: today, planUnit: "A", sessionID: "w17-a", itemID: "w17-a-3", order: 2,
+                              exerciseID: "trap_bar", exerciseName: "Trap Bar", measure: "kg", status: .asPlanned)
+        top.role = "top"
+        top.value = 120
+        top.reps = [5, 4]
+        top.rirLastSet = 1
+        top.setsDone = 2
+        return [warmup, top]
+    }
+
     /// Twelve weeks of logged sessions before today: gym Mon/Fri, handball Tue/Thu, match Sat.
     /// Load slowly builds up, with a lighter week every fourth week; a few sessions lack an RPE.
     static func history(endingAt now: Date, weeks: Int = 12, calendar: Calendar = .current) -> [CompletedSession] {

@@ -10,7 +10,11 @@ struct PlanCard: View {
     let isToday: Bool
     let readiness: PlanReadiness
     let done: Set<String>
+    /// Exercises entered on this day.
+    var logs: [ExerciseLog] = []
     var openWeek: () -> Void = {}
+    /// `nil` hides "Training eintragen" (e.g. in screenshots of future days).
+    var openLog: ((PlanSession) -> Void)?
 
     var body: some View {
         let week = plan.week(containing: day)
@@ -36,7 +40,8 @@ struct PlanCard: View {
                         .font(.body.weight(.medium))
                 } else {
                     ForEach(sessions) { session in
-                        PlanSessionBlock(session: session, plan: plan, readiness: readiness, isDone: done.contains(session.id))
+                        PlanSessionBlock(session: session, plan: plan, readiness: readiness, isDone: done.contains(session.id),
+                                         logged: logged(for: session), openLog: openLog.map { open in { open(session) } })
                         if session.id != sessions.last?.id { Divider() }
                     }
                 }
@@ -48,17 +53,35 @@ struct PlanCard: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         ForEach(open) { session in
-                            HStack(spacing: 8) {
-                                UnitBadge(unit: session.unit)
-                                Text(session.title)
-                                    .font(.subheadline)
-                                Spacer()
-                                if let priority = session.priority {
-                                    Text("Prio \(priority)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
+                            Button {
+                                openLog?(session)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    UnitBadge(unit: session.unit)
+                                    Text(session.title)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.primary)
+                                    Spacer()
+                                    let count = logged(for: session).count
+                                    if count > 0 {
+                                        Text("\(count) eingetragen")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    } else if let priority = session.priority {
+                                        Text("Prio \(priority)")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if openLog != nil {
+                                        Image(systemName: "square.and.pencil")
+                                            .font(.caption)
+                                            .foregroundStyle(Color.accentColor)
+                                    }
                                 }
+                                .contentShape(.rect)
                             }
+                            .buttonStyle(.plain)
+                            .disabled(openLog == nil)
                         }
                     }
                 }
@@ -80,6 +103,10 @@ struct PlanCard: View {
             }
         }
         .card()
+    }
+
+    private func logged(for session: PlanSession) -> [String: TrainingLogRow] {
+        Dictionary(logs.filter { $0.sessionID == session.id }.map { ($0.itemID, $0.row) }, uniquingKeysWith: { first, _ in first })
     }
 
     @ViewBuilder
@@ -104,6 +131,9 @@ struct PlanSessionBlock: View {
     /// `nil` outside the day itself: conditions are listed, not judged.
     let readiness: PlanReadiness?
     var isDone = false
+    /// Entered values by item id.
+    var logged: [String: TrainingLogRow] = [:]
+    var openLog: (() -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -134,9 +164,21 @@ struct PlanSessionBlock: View {
             if !session.items.isEmpty {
                 VStack(alignment: .leading, spacing: 11) {
                     ForEach(session.items) { item in
-                        PlanItemRow(item: item, exercise: plan.exercise(item.exercise), readiness: readiness)
+                        PlanItemRow(item: item, exercise: plan.exercise(item.exercise), readiness: readiness, logged: logged[item.id])
                     }
                 }
+            }
+
+            if let openLog, !session.items.isEmpty {
+                let total = session.items.filter { !$0.isDropped }.count
+                Button(action: openLog) {
+                    Label(logged.isEmpty ? "Training eintragen" : "Eintragen · \(logged.count) von \(total)",
+                          systemImage: "square.and.pencil")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 40)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(session.kind.tint)
             }
         }
     }
@@ -157,6 +199,7 @@ struct PlanItemRow: View {
     let item: PlanItem
     let exercise: PlanExercise?
     let readiness: PlanReadiness?
+    var logged: TrainingLogRow?
 
     var body: some View {
         let state = readiness.map { PlanEvaluation.state(of: item.requires, readiness: $0) }
@@ -191,6 +234,12 @@ struct PlanItemRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 conditionLine(state)
+                if let logged {
+                    Label(ExerciseEntryLogic.summary(logged), systemImage: logged.status == .skipped ? "xmark.circle.fill" : "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(logged.status == .skipped ? Color.secondary : Color.green)
+                }
             }
         }
         .accessibilityElement(children: .combine)

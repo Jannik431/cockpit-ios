@@ -270,6 +270,41 @@ struct QuestionnaireStoreTests {
         #expect(session.shoulderTriggers.isEmpty)
     }
 
+    @Test func v5StoreMigratesToV6AndAcceptsExerciseLogs() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("migration-v5-\(UUID().uuidString).store")
+        defer {
+            for suffix in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
+        }
+        let day = Calendar.current.startOfDay(for: .now)
+
+        do {
+            let v5 = Schema(versionedSchema: CockpitSchemaV5.self)
+            let container = try ModelContainer(for: v5, configurations: ModelConfiguration(schema: v5, url: url))
+            let context = ModelContext(container)
+            let session = CompletedSession(day: day, start: day, end: day.addingTimeInterval(3600), kind: .gym,
+                                           durationMin: 60, workoutIDs: [])
+            session.sessionRPE = 6
+            session.planUnit = "B"
+            context.insert(session)
+            try context.save()
+        }
+
+        let v6 = Persistence.currentSchema
+        let migrated = try Persistence.open(schema: v6, configuration: ModelConfiguration(schema: v6, url: url))
+        let context = ModelContext(migrated)
+        let session = try #require(try context.fetch(FetchDescriptor<CompletedSession>()).first)
+        #expect(session.sessionRPE == 6)
+        #expect(session.planUnit == "B")
+
+        let log = ExerciseLog(day: day, planUnit: "B", sessionID: "w1-b", itemID: "w1-b-1", order: 0,
+                              exerciseID: "bench", exerciseName: "Bankdrücken", measure: "kg", status: .asPlanned)
+        log.value = 80
+        log.reps = [5, 5]
+        context.insert(log)
+        try context.save()
+        #expect(try context.fetch(FetchDescriptor<ExerciseLog>()).first?.reps == [5, 5])
+    }
+
     @Test func versionedSchemaStoresEntriesAndSessions() throws {
         let schema = Persistence.currentSchema
         let container = try ModelContainer(

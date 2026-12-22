@@ -6,7 +6,13 @@ import UniformTypeIdentifiers
 struct ExportView: View {
     @Environment(\.modelContext) private var context
     @State private var service = ExportService.shared
+    @State private var logService = TrainingLogService.shared
+    /// Which link the file picker is for.
     @State private var picking = false
+    @State private var pickTarget = PickTarget.dailyExport
+    @State private var logShareURL: URL?
+
+    private enum PickTarget { case dailyExport, trainingLog }
     @State private var shareURL: URL?
     @State private var preview = ""
 
@@ -22,10 +28,10 @@ struct ExportView: View {
                         service.exportIfLinked(context: context)
                         refreshPreview()
                     }
-                    Button("Andere Datei verknüpfen", systemImage: "link") { picking = true }
+                    Button("Andere Datei verknüpfen", systemImage: "link") { pick(.dailyExport) }
                     Button("Verknüpfung lösen", systemImage: "link.badge.plus", role: .destructive) { service.unlink() }
                 } else {
-                    Button("Datei verknüpfen …", systemImage: "link") { picking = true }
+                    Button("Datei verknüpfen …", systemImage: "link") { pick(.dailyExport) }
                 }
                 if let error = service.lastError {
                     Label(error, systemImage: "exclamationmark.triangle")
@@ -36,6 +42,45 @@ struct ExportView: View {
                 Text("Automatischer Export")
             } footer: {
                 Text("Die App überschreibt die verknüpfte Datei nach jedem gespeicherten Check-in, jeder erfassten Einheit und beim Öffnen. Sie enthält immer alle Tage.")
+            }
+
+            Section {
+                if let name = logService.linkedFileName {
+                    LabeledContent("Verknüpfte Datei", value: name)
+                    if let last = logService.lastExport {
+                        LabeledContent("Zuletzt geschrieben", value: last.formatted(date: .abbreviated, time: .shortened))
+                    }
+                    Button("Jetzt aktualisieren", systemImage: "arrow.triangle.2.circlepath") {
+                        logService.exportIfLinked(context: context)
+                    }
+                    Button("Fehlende Einträge aus der Datei holen", systemImage: "arrow.down.doc") {
+                        logService.restore(context: context)
+                        logService.exportIfLinked(context: context)
+                    }
+                    Button("Andere Datei verknüpfen", systemImage: "link") { pick(.trainingLog) }
+                    Button("Verknüpfung lösen", systemImage: "link.badge.plus", role: .destructive) { logService.unlink() }
+                } else {
+                    Button("training_log.csv verknüpfen …", systemImage: "link") { pick(.trainingLog) }
+                }
+                if let restore = logService.lastRestore {
+                    Label(restore, systemImage: "checkmark.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                if let error = logService.lastError {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .font(.footnote)
+                }
+                if let logShareURL {
+                    ShareLink(item: logShareURL) {
+                        Label("Trainingslog teilen …", systemImage: "square.and.arrow.up")
+                    }
+                }
+            } header: {
+                Text("Trainingslog")
+            } footer: {
+                Text("Eine Zeile pro eingetragener Übung. Die App schreibt die Datei nach jeder gespeicherten Übung neu, aber nie mit weniger Zeilen, als darin stehen. Beim Verknüpfen übernimmt sie Einträge aus der Datei, die in der App fehlen, etwa nach einer Neuinstallation.")
             }
 
             Section("Einrichten (einmalig)") {
@@ -75,13 +120,22 @@ struct ExportView: View {
         }
         .navigationTitle("Export")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .plainText, .text, .data]) { result in
-            if case .success(let url) = result {
+            guard case .success(let url) = result else { return }
+            switch pickTarget {
+            case .dailyExport:
                 service.link(url)
                 service.exportIfLinked(context: context)
-                refreshPreview()
+            case .trainingLog:
+                logService.link(url, context: context)
             }
+            refreshPreview()
         }
         .onAppear(perform: refreshPreview)
+    }
+
+    private func pick(_ target: PickTarget) {
+        pickTarget = target
+        picking = true
     }
 
     private func refreshPreview() {
@@ -89,5 +143,6 @@ struct ExportView: View {
         let lines = csv.split(separator: "\n")
         preview = ([lines.first].compactMap { $0 } + lines.suffix(3)).joined(separator: "\n")
         shareURL = try? service.temporaryFile(context: context)
+        logShareURL = try? logService.temporaryFile(context: context)
     }
 }

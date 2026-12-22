@@ -2,7 +2,7 @@
 
 A personal iOS training dashboard that reads sleep, heart rate variability and resting heart rate from Apple Health, compares them against your **own** baseline, and exports clean, versioned weekly reports for training planning.
 
-> **Status:** Phase 1 in progress. Health import, personal baselines, the daily card, check-ins, session RPE, the daily CSV export, load monitoring, trends and the training plan view are done; workout logging is next. See the [roadmap](#roadmap).
+> **Status:** Phase 1 in progress. Health import, personal baselines, the daily card, check-ins, session RPE, the daily CSV export, load monitoring, trends, the training plan view and workout logging are done. See the [roadmap](#roadmap).
 
 <p align="center">
   <img src="docs/screenshots/daily-card-light.png" width="300" alt="Daily card in light mode: sleep hypnogram, HRV and resting heart rate over 10 days, each with its deviation from the personal norm">
@@ -39,7 +39,7 @@ Wearables produce a lot of numbers, but most apps condense them into an opaque �
 | 📈 | **Load monitoring:** last 7 days with the share per session type and acute vs. chronic load on a zone scale (with a caveat on ACWR); history by day, week or month with tap-to-inspect; daily load next to knee pain; throwing volume per week; Foster's monotony and strain explained in plain words. | ✅ Done |
 | 📉 | **Trends:** tracker HRV (RMSSD), Apple HRV (SDNN), resting heart rate, sleep and weight over 30 days, 90 days or a year, with daily values, a 7-day mean and the personal norm range. | ✅ Done |
 | 📋 | **Training plan:** the planning writes a versioned plan file (one new file per planning, see [format](docs/plan-format.md)); the app keeps a local copy and shows today's session with target sets, reps, load and RIR, a knee traffic light, and plan conditions such as "only if shoulder ≤ 2" as hints with the alternative. The plan unit is preselected when logging a session. | ✅ Done |
-| 🏋️ | **Workout logging** per exercise, prefilled from the plan, exported as `training_log.csv` | 🚧 Next |
+| 🏋️ | **Workout logging:** one entry per planned exercise (load, reps per set, RIR of the last set), prefilled from the plan and the last session, status vs. plan set automatically, e1RM and a next-time suggestion from the plan's progression rule. Written to `training_log.csv` after every exercise; the app never replaces the file with fewer rows and restores missing entries from it. | ✅ Done |
 
 ## Design decisions
 

@@ -12,27 +12,22 @@ final class ExportService {
     private(set) var lastExport: Date?
     private(set) var lastError: String?
 
-    @ObservationIgnored private let bookmarkKey = "exportFileBookmark"
+    @ObservationIgnored private let file = LinkedFile(key: "exportFileBookmark")
     @ObservationIgnored private let lastExportKey = "exportLastSuccess"
 
     init() {
-        linkedFileName = UserDefaults.standard.string(forKey: bookmarkKey + ".name")
+        linkedFileName = file.name
         let last = UserDefaults.standard.double(forKey: lastExportKey)
         lastExport = last > 0 ? Date(timeIntervalSince1970: last) : nil
     }
 
-    var isLinked: Bool { UserDefaults.standard.data(forKey: bookmarkKey) != nil }
+    var isLinked: Bool { file.isLinked }
 
     // MARK: - Linking
 
     func link(_ url: URL) {
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
         do {
-            let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-            UserDefaults.standard.set(bookmark, forKey: bookmarkKey)
-            UserDefaults.standard.set(url.lastPathComponent, forKey: bookmarkKey + ".name")
-            linkedFileName = url.lastPathComponent
+            linkedFileName = try file.link(url)
             lastError = nil
         } catch {
             lastError = "Datei konnte nicht verknüpft werden: \(error.localizedDescription)"
@@ -40,18 +35,24 @@ final class ExportService {
     }
 
     func unlink() {
-        UserDefaults.standard.removeObject(forKey: bookmarkKey)
-        UserDefaults.standard.removeObject(forKey: bookmarkKey + ".name")
+        file.unlink()
         linkedFileName = nil
     }
 
     // MARK: - Export
 
-    /// Rewrites the linked file with all days. Does nothing if no file is linked.
+    /// Rewrites the linked file with all days. Does nothing if no file is linked, and never replaces the file
+    /// with fewer days than it has (e.g. after a reinstall with an empty store).
     func exportIfLinked(context: ModelContext, now: Date = .now) {
         guard isLinked else { return }
         do {
-            try write(Data(csv(context: context, now: now).utf8))
+            let csv = csv(context: context, now: now)
+            let existing = try file.read().map { String(decoding: $0, as: UTF8.self) }
+            guard ShrinkGuard.allows(existing: existing, new: csv) else {
+                lastError = ShrinkGuard.message(existing: ShrinkGuard.dataRows(existing ?? ""), new: ShrinkGuard.dataRows(csv))
+                return
+            }
+            try file.write(Data(csv.utf8))
             lastExport = now
             lastError = nil
             UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastExportKey)
@@ -69,26 +70,6 @@ final class ExportService {
 
     func csv(context: ModelContext, now: Date = .now) -> String {
         CSVExport.csv(days: Self.exportDays(context: context, today: LocalDay.logicalToday(now)))
-    }
-
-    private func write(_ data: Data) throws {
-        guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey) else { return }
-        var stale = false
-        let url = try URL(resolvingBookmarkData: bookmark, options: [], relativeTo: nil, bookmarkDataIsStale: &stale)
-        let access = url.startAccessingSecurityScopedResource()
-        defer { if access { url.stopAccessingSecurityScopedResource() } }
-
-        var coordinationError: NSError?
-        var writeError: Error?
-        // Write in place (not atomically) so the file provider keeps the same file and syncs it.
-        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &coordinationError) { target in
-            do { try data.write(to: target) } catch { writeError = error }
-        }
-        if let error = coordinationError ?? writeError { throw error }
-
-        if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
-            UserDefaults.standard.set(fresh, forKey: bookmarkKey)
-        }
     }
 
     // MARK: - Collecting data

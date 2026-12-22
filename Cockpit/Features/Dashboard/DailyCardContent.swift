@@ -16,6 +16,7 @@ struct DailyCardContent: View {
     var entries: [QuestionnaireEntry] = []
     var sessions: [CompletedSession] = []
     var plan: PlanDocument?
+    var exerciseLogs: [ExerciseLog] = []
     /// Expiry of the app signature (free developer account), for the warning card.
     var appExpiresAt: Date?
     let syncState: HealthSync.State
@@ -32,6 +33,8 @@ struct DailyCardContent: View {
     var deleteLog: (CompletedSession) -> Void = { _ in }
     var openLink: (DashboardLink) -> Void = { _ in }
     var openPlanWeek: () -> Void = {}
+    /// `nil` hides "Training eintragen".
+    var openWorkout: ((PlanSession) -> Void)?
 
     private var today: Date { LocalDay.logicalToday(now) }
     private var shownDay: Date { day ?? today }
@@ -89,7 +92,9 @@ struct DailyCardContent: View {
                     done: plan.week(containing: shownDay).map {
                         PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions))
                     } ?? [],
-                    openWeek: openPlanWeek
+                    logs: exerciseLogs.filter { $0.day == shownDay },
+                    openWeek: openPlanWeek,
+                    openLog: shownDay <= today ? openWorkout : nil
                 )
             }
 

@@ -19,8 +19,10 @@ struct ScreenshotTests {
             entries: PreviewData.entries(endingAt: now),
             sessions: PreviewData.sessions(on: now),
             plan: PreviewData.plan(on: now),
+            exerciseLogs: PreviewData.exerciseLogs(on: now),
             syncState: .idle,
-            lastSync: Calendar.current.date(bySettingHour: 7, minute: 42, second: 0, of: now)
+            lastSync: Calendar.current.date(bySettingHour: 7, minute: 42, second: 0, of: now),
+            openWorkout: { _ in }
         )
         .padding(.horizontal)
         .padding(.vertical, 12)
