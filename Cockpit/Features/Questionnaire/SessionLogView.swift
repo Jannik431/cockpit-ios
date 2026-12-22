@@ -190,11 +190,16 @@ struct SessionLogView: View {
             note = existing.note ?? ""
         } else if let suggested = draft.suggested {
             kind = suggested.kind
-            // Handball is detected reliably; gym units (A–D, Plyo2) have to be picked.
-            if suggested.kind == .handball { selectPlanUnit("Handball") }
+            // The plan of the day knows the unit; without a plan only handball is detected reliably.
+            if let unit = plannedUnit(kind: suggested.kind) {
+                selectPlanUnit(unit)
+            } else if suggested.kind == .handball {
+                selectPlanUnit("Handball")
+            }
             start = suggested.start
             durationMin = max(5, Int(suggested.activeMinutes.rounded()))
         } else if Calendar.current.isDate(draft.day, inSameDayAs: .now) {
+            if let unit = plannedUnit(kind: nil) { selectPlanUnit(unit) }
             let now = Date.now
             let rounded = Calendar.current.date(bySetting: .second, value: 0, of: now) ?? now
             start = rounded.addingTimeInterval(-3600)
@@ -202,6 +207,14 @@ struct SessionLogView: View {
             // A past day: default to the evening of that day.
             start = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: draft.day) ?? draft.day
         }
+    }
+
+    /// Unit of a planned session on this day that has not been logged yet, if a plan is loaded.
+    private func plannedUnit(kind: SessionKind?) -> String? {
+        let day = draft.day
+        let logs = (try? context.fetch(FetchDescriptor<CompletedSession>(predicate: #Predicate { $0.day == day }))) ?? []
+        return PlanEvaluation.suggestedUnit(on: day, kind: kind, plan: PlanStore.shared.currentDocument,
+                                            loggedUnits: TrainingData.loggedUnits(logs).map(\.unit))
     }
 
     /// The plan unit decides the kind and, for handball, match or practice.

@@ -56,6 +56,35 @@ enum TrainingData {
         return result
     }
 
+    /// Morning values and session knee pain around `day`, as input for plan conditions and the knee light.
+    static func planReadiness(on day: Date, entries: [QuestionnaireEntry], sessions: [CompletedSession],
+                              calendar: Calendar = .current) -> PlanReadiness {
+        let first = calendar.date(byAdding: .day, value: -3, to: day) ?? day
+        var morning: [Date: MorningPain] = [:]
+        for entry in entries where entry.phase == CheckInPhase.morning.rawValue && entry.day >= first && entry.day <= day {
+            let answers = entry.answers
+            func highest(_ ids: String...) -> Int? { ids.compactMap { answers[$0]?.intValue }.max() }
+            morning[entry.day] = MorningPain(
+                knee: highest("pain_knee_left_morning", "pain_knee_right_morning"),
+                shoulder: highest("pain_shoulder_left_morning", "pain_shoulder_right_morning"),
+                elbow: highest("pain_elbow_morning"),
+                back: highest("pain_back_morning"),
+                soreness: highest("muscle_soreness_level")
+            )
+        }
+        var sessionKnee: [Date: Int] = [:]
+        for session in sessions where session.day >= first && session.day <= day {
+            guard let value = [session.kneePainLeft, session.kneePainRight].compactMap({ $0 }).max() else { continue }
+            sessionKnee[session.day] = max(sessionKnee[session.day] ?? value, value)
+        }
+        return PlanReadiness.make(on: day, morning: morning, sessionKnee: sessionKnee, calendar: calendar)
+    }
+
+    /// Logged plan units per day, to mark planned sessions as done.
+    static func loggedUnits(_ sessions: [CompletedSession]) -> [(day: Date, unit: String)] {
+        sessions.compactMap { session in session.effectivePlanUnit.map { (session.day, SessionScales.exportPlanUnit($0)) } }
+    }
+
     static func weightPoints(from entries: [QuestionnaireEntry]) -> [WeightPoint] {
         entries.compactMap { entry in
             guard entry.phase == CheckInPhase.morning.rawValue, let kg = entry.answers["body_weight"]?.doubleValue else { return nil }

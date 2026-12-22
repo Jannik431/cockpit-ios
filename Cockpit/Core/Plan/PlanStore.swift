@@ -11,6 +11,7 @@ nonisolated struct PlanFileInfo: Sendable, Equatable {
         case notJSON
         case missingSchemaVersion
         case unsupportedSchemaVersion(Int)
+        case unreadable(String)
 
         var errorDescription: String? {
             switch self {
@@ -18,6 +19,7 @@ nonisolated struct PlanFileInfo: Sendable, Equatable {
             case .missingSchemaVersion: "Keine Plan-Datei: schema_version fehlt."
             case .unsupportedSchemaVersion(let version):
                 "Plan-Format \(version) ist neuer als diese App-Version (bis \(PlanFileInfo.supportedSchemaVersion)). Bitte die App aktualisieren."
+            case .unreadable(let reason): "Plan nicht lesbar: \(reason)."
             }
         }
     }
@@ -51,7 +53,12 @@ final class PlanStore {
     static let shared = PlanStore()
 
     private(set) var plans: [StoredPlan] = []
-    private(set) var currentFileName: String?
+    private(set) var currentFileName: String? {
+        didSet { decodeCurrent() }
+    }
+    /// The current plan, decoded. `nil` without a plan or if it cannot be read (see `decodeError`).
+    private(set) var currentDocument: PlanDocument?
+    private(set) var decodeError: String?
 
     @ObservationIgnored private let directory: URL
     @ObservationIgnored private let defaults: UserDefaults
@@ -60,8 +67,8 @@ final class PlanStore {
     init(directory: URL? = nil, defaults: UserDefaults = .standard) {
         self.directory = directory ?? URL.applicationSupportDirectory.appendingPathComponent("Plans", isDirectory: true)
         self.defaults = defaults
-        currentFileName = defaults.string(forKey: currentKey)
         reload()
+        currentFileName = defaults.string(forKey: currentKey)
     }
 
     var current: StoredPlan? { plans.first { $0.fileName == currentFileName } }
@@ -91,21 +98,55 @@ final class PlanStore {
     @discardableResult
     func store(_ data: Data, named name: String, now: Date = .now) throws -> StoredPlan {
         let info = try PlanFileInfo.validate(data)
+        do {
+            _ = try PlanDocument.decode(data)
+        } catch {
+            throw PlanFileInfo.ValidationError.unreadable(Self.describe(error))
+        }
         let fileName = Self.safeFileName(name)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = directory.appendingPathComponent(fileName)
         try data.write(to: target, options: .atomic)
         try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: target.path)
 
+        reload()
         defaults.set(fileName, forKey: currentKey)
         currentFileName = fileName
-        reload()
         return plans.first { $0.fileName == fileName } ?? StoredPlan(fileName: fileName, importedAt: now, info: info, size: data.count)
     }
 
     func makeCurrent(_ plan: StoredPlan) {
         defaults.set(plan.fileName, forKey: currentKey)
         currentFileName = plan.fileName
+    }
+
+    private func decodeCurrent() {
+        guard let plan = current, let data = data(of: plan) else {
+            currentDocument = nil
+            decodeError = nil
+            return
+        }
+        do {
+            currentDocument = try PlanDocument.decode(data)
+            decodeError = nil
+        } catch {
+            currentDocument = nil
+            decodeError = Self.describe(error)
+        }
+    }
+
+    /// Readable reason why a plan cannot be decoded, e.g. which field is missing.
+    static func describe(_ error: Error) -> String {
+        guard let error = error as? DecodingError else { return error.localizedDescription }
+        func path(_ context: DecodingError.Context) -> String {
+            context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
+        }
+        switch error {
+        case .keyNotFound(let key, let context): return "Feld \(key.stringValue) fehlt (\(path(context)))"
+        case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+            return "Ungültiger Wert bei \(path(context))"
+        @unknown default: return error.localizedDescription
+        }
     }
 
     /// Stored copies, most recently loaded first. Files that are no longer valid are skipped.

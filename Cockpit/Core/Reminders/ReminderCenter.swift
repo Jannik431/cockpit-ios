@@ -36,6 +36,14 @@ final class ReminderCenter {
         guard status == .authorized || status == .provisional else { return }
         await refreshDaily(context: context, now: now)
         await refreshSessions(context: context, now: now, inForeground: inForeground)
+        await refreshExpiry(now: now)
+    }
+
+    private func refreshExpiry(now: Date) async {
+        center.removePendingNotificationRequests(withIdentifiers: [ReminderPlanner.expiryID])
+        if let reminder = ReminderPlanner.expiryReminder(expiresAt: AppExpiry.expirationDate(), now: now) {
+            try? await center.add(request(for: reminder, now: now))
+        }
     }
 
     private func refreshDaily(context: ModelContext, now: Date) async {

@@ -10,10 +10,12 @@ struct DashboardView: View {
         case method
         case checkIn(CheckInPhase, Date)
         case session(SessionDraft)
+        case planWeek
 
         var id: String {
             switch self {
             case .method: "method"
+            case .planWeek: "planWeek"
             case .checkIn(let phase, let day): "checkIn-\(phase.rawValue)-\(day.timeIntervalSince1970)"
             case .session(let draft): "session-\(draft.id)"
             }
@@ -36,6 +38,8 @@ struct DashboardView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
     @State private var sync = HealthSync.shared
+    @State private var planStore = PlanStore.shared
+    private static let appExpiresAt = AppExpiry.expirationDate()
     @State private var sheet: ActiveSheet?
     @State private var pendingAction: PendingAction?
     @State private var now = Date.now
@@ -60,6 +64,8 @@ struct DashboardView: View {
                     workouts: workouts,
                     entries: entries,
                     sessions: sessions,
+                    plan: planStore.currentDocument,
+                    appExpiresAt: Self.appExpiresAt,
                     syncState: sync.state,
                     lastSync: sync.lastRun,
                     requestAccess: { Task { await sync.requestAccess(context: context) } },
@@ -84,7 +90,8 @@ struct DashboardView: View {
                             UserDefaults.standard.set(metric.rawValue, forKey: TrendMetric.storageKey)
                             openTab(.trends)
                         }
-                    }
+                    },
+                    openPlanWeek: { sheet = .planWeek }
                 )
                 .id(shownDay)
                 .transition(.push(from: slideEdge))
@@ -101,6 +108,22 @@ struct DashboardView: View {
                 case .method: MethodSheet()
                 case .checkIn(let phase, let day): CheckInView(phase: phase, day: day)
                 case .session(let draft): SessionLogView(draft: draft)
+                case .planWeek:
+                    if let plan = planStore.currentDocument {
+                        NavigationStack {
+                            PlanWeekView(
+                                plan: plan,
+                                today: shownDay,
+                                readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
+                                done: { PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions)) }
+                            )
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button("Fertig") { self.sheet = nil }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .confirmationDialog(confirmationTitle, isPresented: Binding(

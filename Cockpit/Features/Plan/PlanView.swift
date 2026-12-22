@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Loading the training plan (step 2.0): pick the newest plan file in the cloud folder once,
-/// the app keeps a local copy. The plan is not interpreted yet; that comes with step 2.1.
+/// Loading the training plan: pick the newest plan file in the cloud folder once, the app keeps a local copy.
+/// The daily card shows today's part of it.
 struct PlanView: View {
     @State private var store = PlanStore.shared
     @State private var showImporter = false
@@ -16,6 +16,11 @@ struct PlanView: View {
                     LabeledContent("Geladen", value: plan.importedAt.formatted(date: .abbreviated, time: .shortened))
                     LabeledContent("Geplant", value: plan.info.writtenAt ?? MetricsFormat.missing)
                     LabeledContent("Format", value: "Version \(plan.info.schemaVersion)")
+                    if let document = store.currentDocument {
+                        NavigationLink("Wochen ansehen") {
+                            PlanWeekView(plan: document, today: LocalDay.logicalToday(), readiness: nil, done: { _ in [] })
+                        }
+                    }
                 } else {
                     Text("Noch kein Plan geladen.")
                         .foregroundStyle(.secondary)
@@ -25,6 +30,12 @@ struct PlanView: View {
                 Text("Aktueller Plan")
             } footer: {
                 Text("Nach jeder Planung liegt eine neue Datei plan_….json im Drive-Ordner des Exports. Über „Plan laden“ → Durchsuchen → Google Drive die neueste wählen. Die App behält eine Kopie, der Plan ist also auch ohne Netz da.")
+            }
+
+            if let decodeError = store.decodeError {
+                Section("Plan nicht lesbar") {
+                    Text(decodeError).foregroundStyle(.red)
+                }
             }
 
             if let error {

@@ -206,6 +206,15 @@ Die App wertet beides mit den Werten des Morgen-Checks aus und entscheidet nicht
 | `shoulder_morning` | höherer Wert von Schulter links/rechts morgens |
 | `elbow_morning`, `back_morning` | Ellenbogen, Rücken morgens |
 | `soreness` | Muskelkater 1–7 |
+| `knee_light` | Knie-Ampel, von der App berechnet: 0 = Grün, 1 = Gelb, 2 = Rot. `{ "metric": "knee_light", "max": 0 }` heißt „nur bei Grün“. |
+
+**Knie-Ampel (`knee_light`)**, berechnet aus Morgen-Check und Einheiten:
+
+- **Rot**, wenn Knie morgens > 5 oder an 3 Morgen in Folge ≥ 4 (Näherung für „Schmerz länger als 48 h“).
+- **Gelb**, wenn Knie morgens 4–5, oder Knieschmerz in einer Einheit am Vortag ≥ 4, oder der Morgenwert 2 Tage in Folge gestiegen ist und mindestens 3 erreicht.
+- **Grün** sonst. Fehlt der heutige Morgenwert, bleibt die Ampel offen.
+
+Knie morgens ist jeweils der höhere Wert von links und rechts.
 
 Unbekannte Metriken ignoriert die App; dann bleibt nur der Text.
 
@@ -231,7 +240,12 @@ datum,einheit,session_id,item_id,uebung_id,uebung,rolle,kategorie,mass,soll_saet
 - Spalten kommen nur hinten dazu; `schema_version` steigt bei Bedeutungsänderung.
 - Die App schreibt die Datei nach jedem gespeicherten Satz neu, sortiert nach Datum und Startzeit. Sie überschreibt die Datei **nie mit weniger Zeilen**, als darin stehen. Bei leerem Speicher (Neuinstallation) liest sie die Datei wieder ein.
 
+## Entscheidungen
+
+- Die App berechnet die Knie-Ampel selbst (siehe oben).
+- Nach dem Eintragen einer Übung zeigt die App den Vorschlag für das nächste Mal nach `progression`: Alle Sätze an der oberen Wiederholungsgrenze und RIR mindestens `rir_min` → +`step_kg`, sonst gleiches Gewicht. Die Ziele der nächsten Woche setzt weiter die Planung.
+- Frei zusammengesetzte Einheiten (z. B. in Pausenwochen) bekommen die nächstliegende Einheit aus der festen Liste; die eigentliche Bezeichnung steht in `title` und im Trainingslog (`session_id`).
+
 ## Offene Punkte
 
-- Die Einheiten-Liste des Exports (A, B, C, C-Light, D, Handball, Spiel, Sonstiges) kennt keine frei zusammengesetzten Einheiten wie in Pausenwochen (z. B. „L1“, „U2“). Vorerst wählt die Planung die nächstliegende Einheit und schreibt die Bezeichnung in `title`.
 - Gewicht je Satz (statt einem Gewicht pro Übung) erst bei Bedarf in einer späteren Version.

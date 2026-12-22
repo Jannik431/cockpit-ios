@@ -15,6 +15,9 @@ struct DailyCardContent: View {
     let workouts: [HealthWorkout]
     var entries: [QuestionnaireEntry] = []
     var sessions: [CompletedSession] = []
+    var plan: PlanDocument?
+    /// Expiry of the app signature (free developer account), for the warning card.
+    var appExpiresAt: Date?
     let syncState: HealthSync.State
     let lastSync: Date?
     var requestAccess: () -> Void = {}
@@ -28,6 +31,7 @@ struct DailyCardContent: View {
     var hideSession: (TrainingRow) -> Void = { _ in }
     var deleteLog: (CompletedSession) -> Void = { _ in }
     var openLink: (DashboardLink) -> Void = { _ in }
+    var openPlanWeek: () -> Void = {}
 
     private var today: Date { LocalDay.logicalToday(now) }
     private var shownDay: Date { day ?? today }
@@ -63,6 +67,10 @@ struct DailyCardContent: View {
                 EmptyView()
             }
 
+            if isToday, AppExpiry.needsWarning(expiresAt: appExpiresAt, now: now), let appExpiresAt {
+                ExpiryCard(expiresAt: appExpiresAt)
+            }
+
             if let pending = pendingRPE, let suggested = pending.suggested {
                 RPEPromptCard(row: pending) {
                     openSession(SessionDraft(day: shownDay, suggested: suggested, existing: pending.log))
@@ -71,6 +79,19 @@ struct DailyCardContent: View {
 
             CheckInCard(now: now, day: shownDay, entries: entries.filter { $0.day == shownDay },
                         open: openCheckIn, answerMidday: answerMidday)
+
+            if let plan {
+                PlanCard(
+                    plan: plan,
+                    day: shownDay,
+                    isToday: isToday,
+                    readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
+                    done: plan.week(containing: shownDay).map {
+                        PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions))
+                    } ?? [],
+                    openWeek: openPlanWeek
+                )
+            }
 
             ForEach(MetricTileModel.tiles(on: shownDay, from: days)) { model in
                 switch model.metric {

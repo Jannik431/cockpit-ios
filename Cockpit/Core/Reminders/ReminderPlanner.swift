@@ -16,6 +16,8 @@ nonisolated enum ReminderRoute {
     static let evening = "checkin.evening"
     static let weighIn = "weighin"
     static let sessionPrefix = "session."
+    /// The app signature is about to expire; a tap just opens the app.
+    static let expiry = "app.expiry"
 
     static func session(_ key: String) -> String { sessionPrefix + key }
 }
@@ -170,6 +172,26 @@ nonisolated enum ReminderPlanner {
     }
 
     /// IDs of a day's daily reminders, e.g. to clear delivered ones once the check is done.
+    static let expiryID = "cockpit.expiry"
+    static let expiryTime = (hour: 19, minute: 0)
+
+    /// One reminder at 19:00 on the evening before the app signature expires, so it can be reinstalled in time.
+    /// `nil` if that moment has passed (the daily card shows a warning then) or there is no expiry date.
+    static func expiryReminder(expiresAt: Date?, now: Date, calendar: Calendar = .current) -> PlannedReminder? {
+        guard let expiresAt,
+              let dayBefore = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: expiresAt)),
+              let date = calendar.date(bySettingHour: expiryTime.hour, minute: expiryTime.minute, second: 0, of: dayBefore),
+              date > now else { return nil }
+        let time = expiresAt.formatted(.dateTime.hour().minute().locale(Locale(identifier: "de_DE")))
+        return PlannedReminder(
+            id: expiryID,
+            date: date,
+            title: "Cockpit läuft morgen ab",
+            body: "Die App-Signatur endet morgen um \(time). Heute am Mac neu aufspielen (scripts/deploy-device.sh), die Daten bleiben erhalten.",
+            route: ReminderRoute.expiry
+        )
+    }
+
     static func dailyIDs(for day: Date, routes: [String], calendar: Calendar = .current) -> [String] {
         let stamp = dayStamp(day, calendar: calendar)
         return routes.map { route in

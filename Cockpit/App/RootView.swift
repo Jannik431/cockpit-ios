@@ -109,6 +109,9 @@ struct RootView: View {
             routeSheet = .checkIn(.midday, today)
         case ReminderRoute.evening, ReminderRoute.symptoms:
             routeSheet = .checkIn(.evening, today)
+        case ReminderRoute.expiry:
+            // Opening the app is enough; the daily card shows the warning.
+            break
         default:
             guard route.hasPrefix(ReminderRoute.sessionPrefix) else {
                 DiagnosticsLog.shared.add("Unbekanntes Ziel \(route)")

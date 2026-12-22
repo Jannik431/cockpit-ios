@@ -87,6 +87,62 @@ enum PreviewData {
         return [session]
     }
 
+    /// A synthetic plan whose week contains `now`, with a gym session today and a flexible one.
+    static func plan(on now: Date, calendar: Calendar = .current) -> PlanDocument {
+        var cal = calendar
+        cal.firstWeekday = 2
+        let today = LocalDay.start(of: now, calendar: calendar)
+        let monday = cal.dateInterval(of: .weekOfYear, for: today)!.start
+        let format: (Date) -> String = { date in
+            let parts = calendar.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        }
+        let saturday = cal.date(byAdding: .day, value: 5, to: monday)!
+        let json = """
+        {
+          "schema_version": 1,
+          "written_at": "\(format(monday))T18:00:00+01:00",
+          "phase": { "title": "Aufbau" },
+          "rules": [
+            { "id": "knie_gelb", "text": "Knie-Ampel Gelb: kein Plyo, Beinübungen −20 %.", "when": [{ "metric": "knee_light", "min": 1 }] }
+          ],
+          "exercises": [
+            { "id": "warmup", "name": "Aufwärmen", "category": "prehab", "measure": "check" },
+            { "id": "trap_bar", "name": "Trap Bar", "category": "leg", "measure": "kg" },
+            { "id": "pullup", "name": "Klimmzug (Gesamtlast)", "category": "pull", "measure": "kg" },
+            { "id": "split_squat", "name": "Split Squat", "category": "leg", "measure": "kg", "per_side": true },
+            { "id": "plyo", "name": "Plyo-Block", "category": "plyo", "measure": "contacts" },
+            { "id": "nordic", "name": "Nordic", "category": "leg", "measure": "reps" }
+          ],
+          "weeks": [
+            {
+              "label": "W17", "start": "\(format(monday))", "title": "Aufbau, Spiel am Samstag",
+              "sessions": [
+                { "id": "w17-a", "unit": "A", "title": "Beine schwer + Zug", "planned_date": "\(format(today))",
+                  "priority": 1, "duration_min": 55,
+                  "items": [
+                    { "id": "w17-a-1", "exercise": "warmup", "core": true, "sets": 1, "note": "Tibialis, Band-Außenrotation, Spanish Squat" },
+                    { "id": "w17-a-2", "exercise": "plyo", "core": true, "sets": 1, "target": 30,
+                      "requires": [{ "metric": "knee_light", "max": 0 }], "alternative": "Knie nicht Grün: Plyo entfällt" },
+                    { "id": "w17-a-3", "exercise": "trap_bar", "role": "top", "core": true, "sets": 2,
+                      "reps": { "min": 3, "max": 5 }, "target": 120, "rir": { "min": 1, "max": 2 }, "rest_s": 180,
+                      "requires": [{ "metric": "back_morning", "max": 2 }], "alternative": "Rücken > 2: Split Squat statt Trap Bar" },
+                    { "id": "w17-a-4", "exercise": "pullup", "core": true, "sets": 3, "reps": { "min": 4, "max": 6 },
+                      "target": 90, "rir": { "min": 2, "max": 3 }, "rest_s": 150, "superset": "a" },
+                    { "id": "w17-a-5", "exercise": "split_squat", "core": true, "sets": 2, "reps": { "min": 6, "max": 10 },
+                      "target": 40, "rir": { "min": 2, "max": 2 }, "tempo": "3-1-1", "superset": "a" },
+                    { "id": "w17-a-6", "exercise": "nordic", "sets": 2, "reps": { "min": 3, "max": 5 }, "tempo": "3–5 s ablassen" }
+                  ] },
+                { "id": "w17-c", "unit": "C", "title": "Oberkörper moderat", "priority": 2, "items": [] },
+                { "id": "w17-spiel", "unit": "Spiel", "title": "Spiel", "planned_date": "\(format(saturday))" }
+              ]
+            }
+          ]
+        }
+        """
+        return try! PlanDocument.decode(Data(json.utf8))
+    }
+
     /// Twelve weeks of logged sessions before today: gym Mon/Fri, handball Tue/Thu, match Sat.
     /// Load slowly builds up, with a lighter week every fourth week; a few sessions lack an RPE.
     static func history(endingAt now: Date, weeks: Int = 12, calendar: Calendar = .current) -> [CompletedSession] {

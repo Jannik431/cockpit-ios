@@ -18,6 +18,7 @@ struct ScreenshotTests {
             workouts: PreviewData.workouts(on: now),
             entries: PreviewData.entries(endingAt: now),
             sessions: PreviewData.sessions(on: now),
+            plan: PreviewData.plan(on: now),
             syncState: .idle,
             lastSync: Calendar.current.date(bySettingHour: 7, minute: 42, second: 0, of: now)
         )
