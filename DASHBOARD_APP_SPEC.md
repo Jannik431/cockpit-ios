@@ -24,7 +24,8 @@ Die Daten werden als **versionierter Wochenbericht** (JSON + Markdown) exportier
 
 | Thema | Entscheidung | Begründung |
 |---|---|---|
-| Trainingsplan | Bleibt in einer externen Tabelle; die App importiert nur die aktuelle Woche (CSV) | Keine zweite Quelle der Wahrheit |
+| Trainingsplan | Die Planung (außerhalb der App) legt pro Planung eine neue `plan_*.json` im Cloud-Ordner an; der Nutzer lädt sie einmal in die App, die eine lokale Kopie behält | Jede Datei hat genau einen Schreiber; Drive-Ordner lassen sich auf dem iPhone nicht verknüpfen, und die Planung kann Dateien nicht überschreiben |
+| Ist-Werte | Die App schreibt `training_log.csv` (eine Zeile pro Übung und Einheit) in denselben Ordner, die Planung liest | Kein Eintragen in einer Tabelle am Handy, trotzdem keine Zwei-Wege-Synchronisation |
 | Sync | Keine Zwei-Wege-Synchronisation in v1 | Häufigste Fehlerquelle |
 | Datenhaltung | Lokal auf dem Gerät (SwiftData), kein Backend, keine Cloud | Gesundheitsdaten |
 | Readiness-Score | Nicht in v1; zuerst nur Rohabweichungen | Ein ungeprüfter Score täuscht Genauigkeit vor |
@@ -203,7 +204,7 @@ Umgesetzt (Phase 1): `DailyMetrics` und `HealthWorkout`. Der Rest ist noch Skizz
 
 ## 7. Import und Export
 
-**Import (v1):** CSV-Export eines Wochenblatts der Plan-Tabelle per Dateiauswahl. Gelesen werden die Plan-Spalten (Tag, Datum, Einheit, Übung, Sätze×Wdh, RIR/Tempo, Pause, %1RM, Ziel kg). Der Parser toleriert Leerzeilen, Notizzeilen und deutsche Dezimalkommas. Ist-Werte und berechnete Spalten werden nicht importiert.
+**Plan und Trainingslog (Entwurf):** `plan_*.json` (von der Planung geschrieben, von der App gelesen) und `training_log.csv` (von der App geschrieben). Formate, Felder und Regeln in [docs/plan-format.md](docs/plan-format.md). Jeder Plan ist eine neue Datei, weil die Planung über ihren Drive-Zugang nur anlegen, nicht überschreiben kann. Geprüft auf dem Gerät: Eine einzelne Drive-Datei lässt sich öffnen und lesen, einen Drive-Ordner bietet die Dateiauswahl nicht an. Deshalb lädt der Nutzer jeden neuen Plan einmal in die App (Daten → Trainingsplan), die App behält eine lokale Kopie.
 
 **Export (Tages-CSV, umgesetzt):** `cockpit_export.csv` (`CSVExport`, `ExportService`). Die Trainingsplanung liest diese eine Datei direkt.
 - UTF-8, Komma als Trenner, Dezimalpunkt, Datum `JJJJ-MM-TT`, eine Zeile pro Tag, immer alle Tage vom ersten Tag mit Daten bis heute.
@@ -245,10 +246,14 @@ Regeln: Schema nur additiv erweitern; fehlende Werte `null`, nie 0; Qualitätshi
 
 **Bereits zusätzlich umgesetzt:** Belastungs-Monitoring (Wochenlast nach Art, Tageslast, akut 7 Tage vs. Ø 28 Tage mit Hinweis auf die umstrittene ACWR, Monotonie und Strain nach Foster, Wurfvolumen pro Woche, Knie neben der Last) und Gewichtsverlauf (Trend = Mittel der letzten 3 Wiegungen).
 
-**Phase 2 – Plan und Bericht:** CSV-Import, anstehendes Training, Session-RPE, Wochenbericht JSON + Markdown, Regel-Hinweise.
-*Abnahme:* Ein Wochenbericht ist ohne Nacharbeit für die Planung nutzbar.
+**Phase 2 – Plan und Logging:**
+- 2.0 Formate abstimmen (`plan_*.json`, `training_log.csv`), Drive-Lesetest, Plan laden mit lokaler Kopie.
+- 2.1 Plan anzeigen: Einheit und Übungen auf „Heute“, Wochenübersicht, Einheit beim RPE vorausgewählt, Bedingungen als Hinweis, Warnung vor Ablauf der App-Signatur.
+- 2.2 Logging pro Übung (vorausgefüllt aus Plan und letztem Mal), `training_log.csv` mit Wiederherstellung und Schrumpfschutz; einige Wochen parallel zur Tabelle.
+- 2.3 Verlauf pro Übung (Gewicht, Wdh, e1RM), optional Übernahme der Altdaten aus der Tabelle.
+*Abnahme:* Eine Trainingswoche wird ausschließlich in der App geloggt, und die Planung kann daraus ohne Nacharbeit die nächste Woche planen.
 
-**Phase 3 – Ausbau:** Gym-Logging (Ist-Werte, e1RM, Pausen-Timer/Live Activity), Schreiben in die Plan-Tabelle per API, Auswertungen und Charts.
+**Phase 3 – Ausbau:** Wochenbericht JSON + Markdown (falls Tages-CSV und Trainingslog nicht reichen), Pausen-Timer/Live Activity, Auswertungen und Charts.
 
 ---
 

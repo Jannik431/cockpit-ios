@@ -155,6 +155,11 @@ private struct DataHubView: View {
                 } label: {
                     Label("Health Explorer", systemImage: "stethoscope")
                 }
+                NavigationLink {
+                    PlanView()
+                } label: {
+                    Label("Trainingsplan", systemImage: "list.bullet.clipboard")
+                }
             } footer: {
                 Text("Werte aus Apple Health prüfen, ausgeblendete Workouts wieder einblenden.")
             }

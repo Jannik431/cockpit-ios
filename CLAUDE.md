@@ -7,7 +7,7 @@ Das Repository ist öffentlich (Portfolio). Keine Namen von persönlichen Dokume
 
 ## Arbeitsregeln
 - Beginne mit Phase 1. Kein Scope-Creep: Alles aus "Nicht-Ziele" ist tabu.
-- Plan bleibt im Google Sheet; keine Zwei-Wege-Synchronisation in v1.
+- Plan kommt als `plan_*.json` aus der Planung (jede Planung eine neue Datei, der Nutzer lädt sie in die App, die eine lokale Kopie behält); Ist-Werte schreibt die App in `training_log.csv`. Jede Datei hat genau einen Schreiber, keine Zwei-Wege-Synchronisation. Formate: `docs/plan-format.md`.
 - Keine echten Gesundheitsdaten committen. Testdaten sind synthetisch.
 - Fragen-IDs und Export-Schemata sind versioniert; nie rückwirkend ändern.
 - Fehlende Werte sind `null`, niemals 0 oder interpoliert.
