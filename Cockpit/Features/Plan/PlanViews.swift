@@ -10,10 +10,10 @@ struct PlanCard: View {
     let isToday: Bool
     let readiness: PlanReadiness
     let done: Set<String>
-    /// Exercises entered on this day.
-    var logs: [ExerciseLog] = []
+    /// Entered exercises up to this day (sessions can be split over several days).
+    var rows: [TrainingLogRow] = []
     var openWeek: () -> Void = {}
-    /// `nil` hides "Training eintragen" (e.g. in screenshots of future days).
+    /// `nil` hides "Training starten" (e.g. on future days).
     var openLog: ((PlanSession) -> Void)?
 
     var body: some View {
@@ -41,47 +41,22 @@ struct PlanCard: View {
                 } else {
                     ForEach(sessions) { session in
                         PlanSessionBlock(session: session, plan: plan, readiness: readiness, isDone: done.contains(session.id),
-                                         logged: logged(for: session), openLog: openLog.map { open in { open(session) } })
+                                         logged: logged(for: session), referenceDay: day,
+                                         openLog: openLog.map { open in { open(session) } })
                         if session.id != sessions.last?.id { Divider() }
                     }
                 }
 
-                let open = week.sessions.filter { $0.plannedDate == nil && !done.contains($0.id) }
+                let open = PlanEvaluation.openSessions(in: week, day: day, done: done, rows: rows)
                 if !open.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: 8) {
                         Text("Noch offen diese Woche")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         ForEach(open) { session in
-                            Button {
-                                openLog?(session)
-                            } label: {
-                                HStack(spacing: 8) {
-                                    UnitBadge(unit: session.unit)
-                                    Text(session.title)
-                                        .font(.subheadline)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    let count = logged(for: session).count
-                                    if count > 0 {
-                                        Text("\(count) eingetragen")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    } else if let priority = session.priority {
-                                        Text("Prio \(priority)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if openLog != nil {
-                                        Image(systemName: "square.and.pencil")
-                                            .font(.caption)
-                                            .foregroundStyle(Color.accentColor)
-                                    }
-                                }
-                                .contentShape(.rect)
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(openLog == nil)
+                            OpenSessionRow(session: session, day: day,
+                                           progress: PlanEvaluation.progress(of: session, rows: rows),
+                                           open: openLog.map { open in { open(session) } })
                         }
                     }
                 }
@@ -106,7 +81,7 @@ struct PlanCard: View {
     }
 
     private func logged(for session: PlanSession) -> [String: TrainingLogRow] {
-        Dictionary(logs.filter { $0.sessionID == session.id }.map { ($0.itemID, $0.row) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(rows.filter { $0.sessionID == session.id }.map { ($0.itemID, $0) }, uniquingKeysWith: { _, latest in latest })
     }
 
     @ViewBuilder
@@ -124,6 +99,57 @@ struct PlanCard: View {
     }
 }
 
+/// A session of the week still to do: missed, flexible, later or started on another day.
+struct OpenSessionRow: View {
+    let session: PlanSession
+    let day: Date
+    let progress: SessionProgress
+    var open: (() -> Void)?
+
+    var body: some View {
+        Button {
+            open?()
+        } label: {
+            HStack(spacing: 10) {
+                UnitBadge(unit: session.unit)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(session.title)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if open != nil {
+                    Image(systemName: progress.isStarted ? "play.circle.fill" : "play.circle")
+                        .font(.title3)
+                        .foregroundStyle(session.kind.tint)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(open == nil)
+    }
+
+    private var detail: String {
+        var parts: [String] = []
+        if let planned = session.plannedDay() {
+            let weekday = planned.formatted(.dateTime.weekday(.abbreviated).locale(ExplorerFormat.locale))
+            parts.append(planned < day ? "war für \(weekday) geplant" : "geplant \(weekday)")
+        } else {
+            parts.append("flexibel")
+        }
+        if progress.isStarted {
+            parts.append("\(progress.entered) von \(progress.total) eingetragen")
+        } else if let priority = session.priority {
+            parts.append("Prio \(priority)")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
 /// One planned session: unit, title, meta line and its exercises.
 struct PlanSessionBlock: View {
     let session: PlanSession
@@ -133,6 +159,8 @@ struct PlanSessionBlock: View {
     var isDone = false
     /// Entered values by item id.
     var logged: [String: TrainingLogRow] = [:]
+    /// Entries from other days get their weekday.
+    var referenceDay: Date?
     var openLog: (() -> Void)?
 
     var body: some View {
@@ -164,7 +192,8 @@ struct PlanSessionBlock: View {
             if !session.items.isEmpty {
                 VStack(alignment: .leading, spacing: 11) {
                     ForEach(session.items) { item in
-                        PlanItemRow(item: item, exercise: plan.exercise(item.exercise), readiness: readiness, logged: logged[item.id])
+                        PlanItemRow(item: item, exercise: plan.exercise(item.exercise), readiness: readiness, logged: logged[item.id],
+                                    referenceDay: referenceDay)
                     }
                 }
             }
@@ -172,8 +201,8 @@ struct PlanSessionBlock: View {
             if let openLog, !session.items.isEmpty {
                 let total = session.items.filter { !$0.isDropped }.count
                 Button(action: openLog) {
-                    Label(logged.isEmpty ? "Training eintragen" : "Eintragen · \(logged.count) von \(total)",
-                          systemImage: "square.and.pencil")
+                    Label(logged.isEmpty ? "Training starten" : "Weiter · \(logged.count) von \(total)",
+                          systemImage: "play.fill")
                         .font(.subheadline.weight(.semibold))
                         .frame(maxWidth: .infinity, minHeight: 40)
                 }
@@ -200,6 +229,7 @@ struct PlanItemRow: View {
     let exercise: PlanExercise?
     let readiness: PlanReadiness?
     var logged: TrainingLogRow?
+    var referenceDay: Date?
 
     var body: some View {
         let state = readiness.map { PlanEvaluation.state(of: item.requires, readiness: $0) }
@@ -235,7 +265,7 @@ struct PlanItemRow: View {
                 }
                 conditionLine(state)
                 if let logged {
-                    Label(ExerciseEntryLogic.summary(logged), systemImage: logged.status == .skipped ? "xmark.circle.fill" : "checkmark.circle.fill")
+                    Label(loggedText(logged), systemImage: logged.status == .skipped ? "xmark.circle.fill" : "checkmark.circle.fill")
                         .font(.caption.weight(.medium))
                         .monospacedDigit()
                         .foregroundStyle(logged.status == .skipped ? Color.secondary : Color.green)
@@ -255,6 +285,12 @@ struct PlanItemRow: View {
         default: nil
         }
         return [name, role].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func loggedText(_ row: TrainingLogRow) -> String {
+        let summary = ExerciseEntryLogic.summary(row)
+        guard let referenceDay, !Calendar.current.isDate(row.day, inSameDayAs: referenceDay) else { return summary }
+        return row.day.formatted(.dateTime.weekday(.abbreviated).locale(ExplorerFormat.locale)) + " · " + summary
     }
 
     @ViewBuilder
@@ -464,6 +500,47 @@ struct PlanWeekView: View {
     private func days(of week: PlanWeek) -> [Date] {
         guard let start = week.startDay() else { return [] }
         return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
+    }
+}
+
+/// Banner on "Heute" while a training runs: unit, elapsed time, rest countdown; tap to go back.
+struct ActiveWorkoutCard: View {
+    let workout: ActiveWorkout
+    let resume: () -> Void
+
+    var body: some View {
+        let tint = SessionScales.kind(forPlanUnit: workout.unit).tint
+        Button(action: resume) {
+            HStack(spacing: 12) {
+                UnitBadge(unit: workout.unit, large: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(workout.title) läuft")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                    HStack(spacing: 6) {
+                        Text(workout.startedAt, style: .timer)
+                            .monospacedDigit()
+                        if let end = workout.restEndsAt, end > .now {
+                            Text("· Pause")
+                            Text(timerInterval: Date.now...end, countsDown: true)
+                                .monospacedDigit()
+                        }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Text("Weiter")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 7)
+                    .background(tint, in: .capsule)
+                    .foregroundStyle(.white)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .card()
     }
 }
 

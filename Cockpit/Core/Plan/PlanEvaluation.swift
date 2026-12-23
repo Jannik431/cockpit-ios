@@ -122,21 +122,38 @@ nonisolated enum PlanEvaluation {
         return candidates.min { ($0.priority ?? .max) < ($1.priority ?? .max) }?.unit
     }
 
-    /// Which sessions of a week count as done: a dated session if a log with its unit exists on that day,
-    /// an undated one if a log with its unit exists in the week and is not used by another session.
-    static func doneSessions(in week: PlanWeek, logs: [(day: Date, unit: String)], calendar: Calendar = .current) -> Set<String> {
+    /// Which sessions of a week count as done. A session with entered exercises is done when its required
+    /// exercises are all entered (on any day, so split sessions work). Otherwise, as before, a session log with
+    /// its unit counts: a dated session on that day, an undated one anywhere in the week if not used by another.
+    static func doneSessions(in week: PlanWeek, logs: [(day: Date, unit: String)], rows: [TrainingLogRow] = [],
+                             calendar: Calendar = .current) -> Set<String> {
         guard let start = week.startDay(calendar: calendar),
               let end = calendar.date(byAdding: .day, value: 7, to: start) else { return [] }
         var available = logs.filter { $0.day >= start && $0.day < end }
         var done: Set<String> = []
-        for session in week.sessions where session.plannedDay(calendar: calendar) != nil {
+        var remaining: [PlanSession] = []
+
+        for session in week.sessions {
+            let sessionRows = rows.filter { $0.sessionID == session.id }
+            guard !sessionRows.isEmpty else {
+                remaining.append(session)
+                continue
+            }
+            if progress(of: session, rows: sessionRows).isComplete { done.insert(session.id) }
+            // Its session log (RPE) must not mark another session with the same unit as done.
+            let days = Set(sessionRows.map { LocalDay.start(of: $0.day, calendar: calendar) })
+            if let index = available.firstIndex(where: { $0.unit == session.unit && days.contains($0.day) }) {
+                available.remove(at: index)
+            }
+        }
+        for session in remaining where session.plannedDay(calendar: calendar) != nil {
             let day = session.plannedDay(calendar: calendar)
             if let index = available.firstIndex(where: { $0.day == day && $0.unit == session.unit }) {
                 available.remove(at: index)
                 done.insert(session.id)
             }
         }
-        for session in week.sessions where session.plannedDay(calendar: calendar) == nil {
+        for session in remaining where session.plannedDay(calendar: calendar) == nil {
             if let index = available.firstIndex(where: { $0.unit == session.unit }) {
                 available.remove(at: index)
                 done.insert(session.id)
@@ -144,9 +161,48 @@ nonisolated enum PlanEvaluation {
         }
         return done
     }
+
+    /// Entered vs. planned exercises of a session; `rows` may span several days.
+    static func progress(of session: PlanSession, rows: [TrainingLogRow]) -> SessionProgress {
+        let items = session.items.filter { !$0.isDropped }
+        let entered = Set(rows.filter { $0.sessionID == session.id }.map(\.itemID))
+        let required = items.contains(where: \.isCore) ? items.filter(\.isCore) : items
+        return SessionProgress(
+            entered: items.filter { entered.contains($0.id) }.count,
+            total: items.count,
+            requiredOpen: required.filter { !entered.contains($0.id) }.count
+        )
+    }
+
+    /// Sessions of the week still to do, apart from those planned for `day`: started ones first, then missed,
+    /// then flexible ones by priority, then later ones. Only sessions with exercises.
+    static func openSessions(in week: PlanWeek, day: Date, done: Set<String>, rows: [TrainingLogRow],
+                             calendar: Calendar = .current) -> [PlanSession] {
+        let day = LocalDay.start(of: day, calendar: calendar)
+        let open = week.sessions.filter { session in
+            !session.items.isEmpty && !done.contains(session.id) && session.plannedDay(calendar: calendar) != day
+        }
+        func rank(_ session: PlanSession) -> (Int, Date, Int) {
+            let planned = session.plannedDay(calendar: calendar)
+            let started = rows.contains { $0.sessionID == session.id }
+            let group = started ? 0 : planned.map { $0 < day ? 1 : 3 } ?? 2
+            return (group, planned ?? .distantPast, session.priority ?? .max)
+        }
+        return open.sorted { rank($0) < rank($1) }
+    }
 }
 
 /// Short German description of a planned exercise, e.g. "2 × 3–5 · 138 kg · RIR 1–2 · Pause 3 min".
+nonisolated struct SessionProgress: Sendable, Equatable {
+    let entered: Int
+    let total: Int
+    /// Required exercises (core, or all if none is marked core) without an entry.
+    let requiredOpen: Int
+
+    var isStarted: Bool { entered > 0 }
+    var isComplete: Bool { total > 0 && requiredOpen == 0 }
+}
+
 nonisolated enum PlanFormat {
     static func detail(_ item: PlanItem, exercise: PlanExercise?) -> String {
         let measure = exercise?.measureKind ?? .kg

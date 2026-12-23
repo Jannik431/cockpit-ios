@@ -17,6 +17,8 @@ struct DailyCardContent: View {
     var sessions: [CompletedSession] = []
     var plan: PlanDocument?
     var exerciseLogs: [ExerciseLog] = []
+    /// A training in progress, shown as a banner on today.
+    var activeWorkout: ActiveWorkout?
     /// Expiry of the app signature (free developer account), for the warning card.
     var appExpiresAt: Date?
     let syncState: HealthSync.State
@@ -33,14 +35,17 @@ struct DailyCardContent: View {
     var deleteLog: (CompletedSession) -> Void = { _ in }
     var openLink: (DashboardLink) -> Void = { _ in }
     var openPlanWeek: () -> Void = {}
-    /// `nil` hides "Training eintragen".
+    /// `nil` hides "Training starten".
     var openWorkout: ((PlanSession) -> Void)?
+    var resumeWorkout: () -> Void = {}
 
     private var today: Date { LocalDay.logicalToday(now) }
     private var shownDay: Date { day ?? today }
     private var isToday: Bool { shownDay == today }
     private var dayMetrics: DailyMetrics? { days.first { $0.day == shownDay } }
     private var rows: [TrainingRow] { TrainingData.rows(on: shownDay, workouts: workouts, logs: sessions) }
+    /// Entered exercises up to the shown day.
+    private var exerciseRows: [TrainingLogRow] { exerciseLogs.filter { $0.day <= shownDay }.map(\.row) }
 
     /// Today's Health sessions that ended at least 30 minutes ago and have no RPE yet.
     private var pendingRPE: TrainingRow? {
@@ -70,6 +75,10 @@ struct DailyCardContent: View {
                 EmptyView()
             }
 
+            if isToday, let activeWorkout {
+                ActiveWorkoutCard(workout: activeWorkout, resume: resumeWorkout)
+            }
+
             if isToday, AppExpiry.needsWarning(expiresAt: appExpiresAt, now: now), let appExpiresAt {
                 ExpiryCard(expiresAt: appExpiresAt)
             }
@@ -90,9 +99,9 @@ struct DailyCardContent: View {
                     isToday: isToday,
                     readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
                     done: plan.week(containing: shownDay).map {
-                        PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions))
+                        PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions), rows: exerciseRows)
                     } ?? [],
-                    logs: exerciseLogs.filter { $0.day == shownDay },
+                    rows: exerciseRows,
                     openWeek: openPlanWeek,
                     openLog: shownDay <= today ? openWorkout : nil
                 )

@@ -7,6 +7,14 @@ struct SessionDraft: Identifiable {
     let day: Date
     var suggested: SuggestedSession?
     var existing: CompletedSession?
+    /// Times from the training mode, when no watch workout covers it.
+    var manual: ManualSession?
+}
+
+struct ManualSession {
+    let start: Date
+    let durationMin: Int
+    let planUnit: String
 }
 
 struct SessionLogView: View {
@@ -198,6 +206,10 @@ struct SessionLogView: View {
             }
             start = suggested.start
             durationMin = max(5, Int(suggested.activeMinutes.rounded()))
+        } else if let manual = draft.manual {
+            selectPlanUnit(manual.planUnit)
+            start = manual.start
+            durationMin = manual.durationMin
         } else if Calendar.current.isDate(draft.day, inSameDayAs: .now) {
             if let unit = plannedUnit(kind: nil) { selectPlanUnit(unit) }
             let now = Date.now

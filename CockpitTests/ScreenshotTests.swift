@@ -101,6 +101,34 @@ struct ScreenshotTests {
         try render(view, name: "check-in-controls")
     }
 
+    /// Exercise cards of the training mode (collapsed, done, expanded) and the rest bar. For review only: text fields
+    /// and timer progress bars cannot be rendered offscreen, so these files are git-ignored.
+    @Test(.enabled(if: directory != nil), arguments: [ColorScheme.light, .dark])
+    func workoutScreen(scheme: ColorScheme) throws {
+        let now = Calendar.current.date(bySettingHour: 18, minute: 20, second: 0, of: .now)!
+        let plan = PreviewData.plan(on: now)
+        let session = plan.weeks[0].sessions[0]
+        let logs = Dictionary(uniqueKeysWithValues: PreviewData.exerciseLogs(on: now).map { ($0.itemID, $0) })
+        let expandedIDs: Set<String> = ["w17-a-3", "w17-a-4"]
+        let view = VStack(spacing: 12) {
+            ForEach(session.items.prefix(4)) { item in
+                ExerciseCard(item: item, exercise: plan.exercise(item.exercise), session: session, day: LocalDay.logicalToday(now),
+                             order: 0, existing: logs[item.id], last: nil, readiness: nil,
+                             isExpanded: expandedIDs.contains(item.id), toggle: {}, setDone: { _, _ in })
+            }
+            RestBar(end: Date.now.addingTimeInterval(84), total: 150, tint: SessionKind.gym.tint, extend: { _ in }, skip: {})
+                .clipShape(.rect(cornerRadius: 16))
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 12)
+        .frame(width: 393)
+        .background(Theme.screenBackground)
+        .environment(\.colorScheme, scheme)
+        .environment(\.locale, Locale(identifier: "de_DE"))
+
+        try render(view, name: "workout-\(scheme == .dark ? "dark" : "light")")
+    }
+
     private func render(_ view: some View, name: String) throws {
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3

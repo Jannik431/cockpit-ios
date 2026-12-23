@@ -54,8 +54,10 @@ struct ExportView: View {
                         logService.exportIfLinked(context: context)
                     }
                     Button("Fehlende Einträge aus der Datei holen", systemImage: "arrow.down.doc") {
-                        logService.restore(context: context)
-                        logService.exportIfLinked(context: context)
+                        Task {
+                            await logService.restore(context: context)
+                            logService.exportIfLinked(context: context)
+                        }
                     }
                     Button("Andere Datei verknüpfen", systemImage: "link") { pick(.trainingLog) }
                     Button("Verknüpfung lösen", systemImage: "link.badge.plus", role: .destructive) { logService.unlink() }

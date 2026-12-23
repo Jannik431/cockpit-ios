@@ -171,3 +171,26 @@ struct TrainingLogTests {
         #expect(rows.last?.e1rm == 120)
     }
 }
+
+/// The shrink check on a real (temporary) linked file.
+struct LinkedFileTests {
+    @Test func writeBlocksShrinkingAndUsesKnownRows() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("linked-\(UUID().uuidString).csv")
+        try Data("a,b\n1,2\n3,4\n".utf8).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let file = LinkedFile(key: "test.linked.\(UUID().uuidString)")
+        defer { file.unlink() }
+        try file.link(url)
+        #expect(file.knownRows == nil)
+
+        // Unknown count: the file is read, one row would be lost.
+        #expect(file.writeCSV("a,b\n1,2\n") == .blocked(existing: 2, new: 1))
+        #expect(file.writeCSV("a,b\n1,2\n", allowedRemovals: 1) == .written)
+        #expect(file.knownRows == 1)
+        #expect(try String(contentsOf: url, encoding: .utf8) == "a,b\n1,2\n")
+
+        #expect(file.writeCSV("a,b\n") == .blocked(existing: 1, new: 0))
+        #expect(file.writeCSV("a,b\n1,2\n5,6\n") == .written)
+        #expect(file.knownRows == 2)
+    }
+}

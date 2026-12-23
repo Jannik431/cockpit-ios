@@ -1,9 +1,18 @@
 import Foundation
+import UIKit
 
 /// A file the user picked once in the Files app (e.g. in Google Drive). The app keeps a security-scoped bookmark
 /// under `key` (and the file name under `key.name`) and reads and writes the same file afterwards.
-struct LinkedFile {
+/// Reading and writing can block for seconds while the file provider downloads: call them off the main thread
+/// (`CSVFileWriter`).
+nonisolated struct LinkedFile: Sendable {
     let key: String
+
+    /// Data rows of the file after the last successful write, so the shrink check does not have to read the file.
+    var knownRows: Int? {
+        get { UserDefaults.standard.object(forKey: key + ".rows") as? Int }
+        nonmutating set { UserDefaults.standard.set(newValue, forKey: key + ".rows") }
+    }
 
     var isLinked: Bool { UserDefaults.standard.data(forKey: key) != nil }
     var name: String? { UserDefaults.standard.string(forKey: key + ".name") }
@@ -16,12 +25,34 @@ struct LinkedFile {
         let bookmark = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(bookmark, forKey: key)
         UserDefaults.standard.set(url.lastPathComponent, forKey: key + ".name")
+        UserDefaults.standard.removeObject(forKey: key + ".rows")
         return url.lastPathComponent
     }
 
     func unlink() {
         UserDefaults.standard.removeObject(forKey: key)
         UserDefaults.standard.removeObject(forKey: key + ".name")
+        UserDefaults.standard.removeObject(forKey: key + ".rows")
+    }
+
+    /// Writes `csv` unless it has fewer data rows than the file (minus `allowedRemovals`). The file is only read
+    /// when its row count is not known yet (first write after linking or after an update).
+    func writeCSV(_ csv: String, allowedRemovals: Int = 0) -> CSVWriteResult {
+        do {
+            let newRows = ShrinkGuard.dataRows(csv)
+            let existingRows: Int
+            if let knownRows {
+                existingRows = knownRows
+            } else {
+                existingRows = try read().map { ShrinkGuard.dataRows(String(decoding: $0, as: UTF8.self)) } ?? 0
+            }
+            guard newRows + allowedRemovals >= existingRows else { return .blocked(existing: existingRows, new: newRows) }
+            try write(Data(csv.utf8))
+            knownRows = newRows
+            return .written
+        } catch {
+            return .failed(error.localizedDescription)
+        }
     }
 
     /// Current content; `nil` without a link. The coordinated read lets the file provider download it first.
@@ -61,6 +92,48 @@ struct LinkedFile {
             UserDefaults.standard.set(fresh, forKey: key)
         }
         return result
+    }
+}
+
+nonisolated enum CSVWriteResult: Sendable, Equatable {
+    case written
+    case blocked(existing: Int, new: Int)
+    case failed(String)
+}
+
+/// Writes CSV snapshots into a linked file one after another, off the main thread. A snapshot submitted while
+/// a write is running replaces the waiting one, so bursts of saves end in a single write of the latest state.
+@MainActor
+final class CSVFileWriter {
+    private let file: LinkedFile
+    private var pending: (csv: String, removals: Int)?
+    private var running = false
+    private let completion: (CSVWriteResult, Date) -> Void
+
+    init(file: LinkedFile, completion: @escaping (CSVWriteResult, Date) -> Void) {
+        self.file = file
+        self.completion = completion
+    }
+
+    func submit(_ csv: String, allowedRemovals: Int = 0) {
+        pending = (csv, (pending?.removals ?? 0) + allowedRemovals)
+        guard !running else { return }
+        running = true
+        Task { await drain() }
+    }
+
+    private func drain() async {
+        let background = UIApplication.shared.beginBackgroundTask(withName: "csv-write")
+        while let next = pending {
+            pending = nil
+            let file = self.file
+            let result = await Task.detached(priority: .utility) {
+                file.writeCSV(next.csv, allowedRemovals: next.removals)
+            }.value
+            completion(result, .now)
+        }
+        running = false
+        if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
     }
 }
 

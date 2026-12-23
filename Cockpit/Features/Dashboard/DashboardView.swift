@@ -11,13 +11,11 @@ struct DashboardView: View {
         case checkIn(CheckInPhase, Date)
         case session(SessionDraft)
         case planWeek
-        case workout(PlanSession, Date)
 
         var id: String {
             switch self {
             case .method: "method"
             case .planWeek: "planWeek"
-            case .workout(let session, let day): "workout-\(session.id)-\(day.timeIntervalSince1970)"
             case .checkIn(let phase, let day): "checkIn-\(phase.rawValue)-\(day.timeIntervalSince1970)"
             case .session(let draft): "session-\(draft.id)"
             }
@@ -54,6 +52,23 @@ struct DashboardView: View {
     @Query(sort: \QuestionnaireEntry.day, order: .reverse) private var entries: [QuestionnaireEntry]
     @Query(sort: \CompletedSession.start) private var sessions: [CompletedSession]
     @Query private var exerciseLogs: [ExerciseLog]
+    @State private var tracker = WorkoutTracker.shared
+    @State private var workout: WorkoutTarget?
+    /// Training just finished; asks for the RPE when no watch workout covers it.
+    @State private var finishedWorkout: ActiveWorkout?
+    @State private var manualRPE: ManualRPE?
+
+    private struct ManualRPE: Identifiable {
+        let day: Date
+        let session: ManualSession
+        var id: Date { session.start }
+    }
+
+    private struct WorkoutTarget: Identifiable {
+        let session: PlanSession
+        let day: Date
+        var id: String { session.id }
+    }
 
     private var shownDay: Date { selectedDay ?? LocalDay.logicalToday(now) }
 
@@ -69,6 +84,7 @@ struct DashboardView: View {
                     sessions: sessions,
                     plan: planStore.currentDocument,
                     exerciseLogs: exerciseLogs,
+                    activeWorkout: tracker.active,
                     appExpiresAt: Self.appExpiresAt,
                     syncState: sync.state,
                     lastSync: sync.lastRun,
@@ -96,7 +112,8 @@ struct DashboardView: View {
                         }
                     },
                     openPlanWeek: { sheet = .planWeek },
-                    openWorkout: { sheet = .workout($0, shownDay) }
+                    openWorkout: { openWorkout($0, day: shownDay) },
+                    resumeWorkout: resumeWorkout
                 )
                 .id(shownDay)
                 .transition(.push(from: slideEdge))
@@ -108,16 +125,28 @@ struct DashboardView: View {
             .background(Theme.screenBackground)
             .navigationTitle(selectedDay == nil ? "Heute" : "Rückblick")
             .refreshable { await refresh() }
+            .fullScreenCover(item: $workout, onDismiss: askForRPE) { target in
+                if let plan = planStore.currentDocument {
+                    WorkoutView(session: target.session, plan: plan, day: target.day,
+                                readiness: TrainingData.planReadiness(on: target.day, entries: entries, sessions: sessions),
+                                onFinish: { finishedWorkout = $0 })
+                }
+            }
+            .confirmationDialog("Belastung eintragen?", isPresented: Binding(
+                get: { manualRPE != nil }, set: { if !$0 { manualRPE = nil } }
+            ), titleVisibility: .visible, presenting: manualRPE) { manual in
+                Button("Jetzt eintragen (ohne Uhr)") {
+                    sheet = .session(SessionDraft(day: manual.day, manual: manual.session))
+                }
+                Button("Kommt von der Uhr", role: .cancel) {}
+            } message: { _ in
+                Text("In Apple Health ist noch kein Workout für dieses Training. Mit der Uhr aufgezeichnet? Dann kommt die Abfrage wie gewohnt.")
+            }
             .sheet(item: $sheet) { sheet in
                 switch sheet {
                 case .method: MethodSheet()
                 case .checkIn(let phase, let day): CheckInView(phase: phase, day: day)
                 case .session(let draft): SessionLogView(draft: draft)
-                case .workout(let session, let day):
-                    if let plan = planStore.currentDocument {
-                        WorkoutLogView(session: session, plan: plan, day: day,
-                                       readiness: TrainingData.planReadiness(on: day, entries: entries, sessions: sessions))
-                    }
                 case .planWeek:
                     if let plan = planStore.currentDocument {
                         NavigationStack {
@@ -125,7 +154,7 @@ struct DashboardView: View {
                                 plan: plan,
                                 today: shownDay,
                                 readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
-                                done: { PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions)) }
+                                done: { PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions), rows: exerciseLogs.map(\.row)) }
                             )
                             .toolbar {
                                 ToolbarItem(placement: .topBarLeading) {
@@ -203,6 +232,39 @@ struct DashboardView: View {
         guard target != shownDay else { return }
         slideEdge = target > shownDay ? .trailing : .leading
         withAnimation(.snappy(duration: 0.3)) { selectedDay = day }
+    }
+
+    // MARK: - Training
+
+    private func openWorkout(_ session: PlanSession, day: Date) {
+        // A running training of this session keeps its day (e.g. after midnight).
+        let day = tracker.active?.sessionID == session.id ? tracker.active?.day ?? day : day
+        workout = WorkoutTarget(session: session, day: day)
+    }
+
+    private func resumeWorkout() {
+        guard let active = tracker.active else { return }
+        if let session = planStore.currentDocument?.weeks.flatMap(\.sessions).first(where: { $0.id == active.sessionID }) {
+            workout = WorkoutTarget(session: session, day: active.day)
+        } else {
+            // The plan was replaced: end the training, entries are saved already.
+            finishedWorkout = tracker.finish()
+            askForRPE()
+        }
+    }
+
+    /// After the training: if no watch workout overlaps it, open the RPE form with its times
+    /// (otherwise the usual prompt follows 30 minutes after the workout).
+    private func askForRPE() {
+        guard let finished = finishedWorkout else { return }
+        finishedWorkout = nil
+        let end = Date.now
+        let coveredByWatch = workouts.contains { $0.start < end && $0.end > finished.startedAt }
+        guard !coveredByWatch else { return }
+        let minutes = max(5, Int((end.timeIntervalSince(finished.startedAt) / 60).rounded()))
+        // The watch workout may still be on its way: ask instead of creating a second session.
+        manualRPE = ManualRPE(day: finished.day,
+                              session: ManualSession(start: finished.startedAt, durationMin: minutes, planUnit: finished.unit))
     }
 
     private func refresh() async {

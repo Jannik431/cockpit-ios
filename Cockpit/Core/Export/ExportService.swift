@@ -14,11 +14,13 @@ final class ExportService {
 
     @ObservationIgnored private let file = LinkedFile(key: "exportFileBookmark")
     @ObservationIgnored private let lastExportKey = "exportLastSuccess"
+    @ObservationIgnored private var writer: CSVFileWriter!
 
     init() {
         linkedFileName = file.name
         let last = UserDefaults.standard.double(forKey: lastExportKey)
         lastExport = last > 0 ? Date(timeIntervalSince1970: last) : nil
+        writer = CSVFileWriter(file: file) { [weak self] result, date in self?.finished(result, at: date) }
     }
 
     var isLinked: Bool { file.isLinked }
@@ -41,23 +43,23 @@ final class ExportService {
 
     // MARK: - Export
 
-    /// Rewrites the linked file with all days. Does nothing if no file is linked, and never replaces the file
-    /// with fewer days than it has (e.g. after a reinstall with an empty store).
+    /// Rewrites the linked file with all days in the background. Does nothing if no file is linked, and never
+    /// replaces the file with fewer days than it has (e.g. after a reinstall with an empty store).
     func exportIfLinked(context: ModelContext, now: Date = .now) {
         guard isLinked else { return }
-        do {
-            let csv = csv(context: context, now: now)
-            let existing = try file.read().map { String(decoding: $0, as: UTF8.self) }
-            guard ShrinkGuard.allows(existing: existing, new: csv) else {
-                lastError = ShrinkGuard.message(existing: ShrinkGuard.dataRows(existing ?? ""), new: ShrinkGuard.dataRows(csv))
-                return
-            }
-            try file.write(Data(csv.utf8))
-            lastExport = now
+        writer.submit(csv(context: context, now: now))
+    }
+
+    private func finished(_ result: CSVWriteResult, at date: Date) {
+        switch result {
+        case .written:
+            lastExport = date
             lastError = nil
-            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastExportKey)
-        } catch {
-            lastError = error.localizedDescription
+            UserDefaults.standard.set(date.timeIntervalSince1970, forKey: lastExportKey)
+        case .blocked(let existing, let new):
+            lastError = ShrinkGuard.message(existing: existing, new: new)
+        case .failed(let message):
+            lastError = message
         }
     }
 

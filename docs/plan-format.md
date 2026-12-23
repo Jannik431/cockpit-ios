@@ -238,8 +238,9 @@ datum,einheit,session_id,item_id,uebung_id,uebung,rolle,kategorie,mass,soll_saet
 - Die Soll-Spalten sind eine Kopie aus dem Plan zum Zeitpunkt des Eintrags. Die Datei bleibt damit ohne `plan.json` lesbar.
 - `quelle`: `app` oder `import` (einmalig übernommene Altdaten).
 - Spalten kommen nur hinten dazu; `schema_version` steigt bei Bedeutungsänderung.
+- `datum` ist der Tag, an dem die Übung tatsächlich gemacht wurde. Verschobene oder auf mehrere Tage aufgeteilte Einheiten erkennt die Planung an `session_id` mit verschiedenen Daten.
 - `status` setzt die App selbst: `wie_geplant`, wenn Gewicht, Satzzahl, Wiederholungen und RIR im Rahmen des Plans liegen, sonst `angepasst`. `entfallen` wählt der Nutzer.
-- Die App schreibt die Datei nach jeder gespeicherten Übung neu, sortiert nach Datum und Eintragszeit. Sie überschreibt die Datei **nie mit weniger Zeilen**, als darin stehen (Ausnahme: ein Eintrag, den der Nutzer gerade gelöscht hat). Beim Verknüpfen übernimmt sie Zeilen aus der Datei, die im Speicher fehlen (gleicher Tag und `item_id`), etwa nach einer Neuinstallation.
+- Die App schreibt die Datei nach jedem abgehakten Satz neu (im Hintergrund, schnelle Folgen zusammengefasst), sortiert nach Datum und Eintragszeit. Sie überschreibt die Datei **nie mit weniger Zeilen**, als darin stehen (Ausnahme: ein Eintrag, den der Nutzer gerade gelöscht hat). Beim Verknüpfen übernimmt sie Zeilen aus der Datei, die im Speicher fehlen (gleicher Tag und `item_id`), etwa nach einer Neuinstallation.
 
 ## Entscheidungen
 

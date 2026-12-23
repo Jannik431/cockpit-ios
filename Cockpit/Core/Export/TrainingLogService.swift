@@ -16,11 +16,13 @@ final class TrainingLogService {
 
     @ObservationIgnored private let file = LinkedFile(key: "trainingLogBookmark")
     @ObservationIgnored private let lastExportKey = "trainingLogLastSuccess"
+    @ObservationIgnored private var writer: CSVFileWriter!
 
     init() {
         linkedFileName = file.name
         let last = UserDefaults.standard.double(forKey: lastExportKey)
         lastExport = last > 0 ? Date(timeIntervalSince1970: last) : nil
+        writer = CSVFileWriter(file: file) { [weak self] result, date in self?.finished(result, at: date) }
     }
 
     var isLinked: Bool { file.isLinked }
@@ -32,8 +34,10 @@ final class TrainingLogService {
         do {
             linkedFileName = try file.link(url)
             lastError = nil
-            restore(context: context)
-            exportIfLinked(context: context)
+            Task {
+                await restore(context: context)
+                exportIfLinked(context: context)
+            }
         } catch {
             lastError = "Datei konnte nicht verknüpft werden: \(error.localizedDescription)"
         }
@@ -47,29 +51,31 @@ final class TrainingLogService {
 
     // MARK: - Export
 
-    /// `allowedRemovals`: rows the user just deleted on purpose.
-    func exportIfLinked(context: ModelContext, allowedRemovals: Int = 0, now: Date = .now) {
+    /// Writes the log in the background. `allowedRemovals`: rows the user just deleted on purpose.
+    func exportIfLinked(context: ModelContext, allowedRemovals: Int = 0) {
         guard isLinked else { return }
-        do {
-            let csv = TrainingLog.csv(Self.rows(context: context))
-            let existing = try file.read().map { String(decoding: $0, as: UTF8.self) }
-            guard ShrinkGuard.allows(existing: existing, new: csv, allowedRemovals: allowedRemovals) else {
-                lastError = ShrinkGuard.message(existing: ShrinkGuard.dataRows(existing ?? ""), new: ShrinkGuard.dataRows(csv))
-                return
-            }
-            try file.write(Data(csv.utf8))
-            lastExport = now
+        writer.submit(TrainingLog.csv(Self.rows(context: context)), allowedRemovals: allowedRemovals)
+    }
+
+    private func finished(_ result: CSVWriteResult, at date: Date) {
+        switch result {
+        case .written:
+            lastExport = date
             lastError = nil
-            UserDefaults.standard.set(now.timeIntervalSince1970, forKey: lastExportKey)
-        } catch {
-            lastError = error.localizedDescription
+            UserDefaults.standard.set(date.timeIntervalSince1970, forKey: lastExportKey)
+        case .blocked(let existing, let new):
+            lastError = ShrinkGuard.message(existing: existing, new: new)
+        case .failed(let message):
+            lastError = message
         }
     }
 
     /// Adds rows from the file that the store does not have (same day and item). Existing entries stay as they are.
-    func restore(context: ModelContext) {
+    func restore(context: ModelContext) async {
+        let file = self.file
         do {
-            guard let data = try file.read() else { return }
+            let data = try await Task.detached(priority: .userInitiated) { try file.read() }.value
+            guard let data else { return }
             let rows = try TrainingLog.parse(String(decoding: data, as: UTF8.self))
             let added = Self.merge(rows, into: context)
             try context.save()

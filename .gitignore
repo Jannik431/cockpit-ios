@@ -20,3 +20,6 @@ private/
 exports/
 weekly_report_*
 *.csv
+
+# Review renders of the training mode (text fields cannot be rendered offscreen)
+docs/screenshots/workout-*.png
