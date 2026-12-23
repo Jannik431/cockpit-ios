@@ -115,11 +115,16 @@ struct PlanEvaluationTests {
     private var today: Date { PlanDate.day("2027-01-06", calendar: berlin)! }
     private func day(_ offset: Int) -> Date { berlin.date(byAdding: .day, value: offset, to: today)! }
 
-    private func light(_ morning: [Int: Int], session: [Int: Int] = [:]) -> KneeLight? {
-        KneeLight.assess(on: today,
-                         morningKnee: Dictionary(uniqueKeysWithValues: morning.map { (day($0.key), $0.value) }),
-                         sessionKnee: Dictionary(uniqueKeysWithValues: session.map { (day($0.key), $0.value) }),
-                         calendar: berlin)
+    private func days(_ values: [Int: Int]) -> [Date: Int] {
+        Dictionary(uniqueKeysWithValues: values.map { (day($0.key), $0.value) })
+    }
+
+    private func light(_ morning: [Int: Int], session: [Int: Int] = [:]) -> PainLight? {
+        PainLight.knee(on: today, morning: days(morning), session: days(session), calendar: berlin)
+    }
+
+    private func shoulder(_ morning: [Int: Int], session: [Int: Int] = [:], throwing: [Int: Int] = [:]) -> PainLight? {
+        PainLight.shoulder(on: today, morning: days(morning), session: days(session), throwVolume: days(throwing), calendar: berlin)
     }
 
     @Test func kneeLightFollowsThePlanRules() {
@@ -134,6 +139,29 @@ struct PlanEvaluationTests {
         #expect(light([-2: 0, -1: 1, 0: 2]) == .green)        // rising, but below 3
         #expect(light([-2: 4, -1: 5, 0: 4]) == .red)          // three mornings ≥ 4 ≈ longer than 48 h
         #expect(light([-2: 3, -1: 5, 0: 4]) == .yellow)
+    }
+
+    @Test func shoulderLightFollowsTheDraftRules() {
+        #expect(shoulder([:]) == nil)                                 // no morning value today
+        #expect(shoulder([0: 0]) == .green)
+        #expect(shoulder([0: 2]) == .green)
+        #expect(shoulder([0: 3]) == .yellow)                          // plan rules start at 3
+        #expect(shoulder([0: 5]) == .yellow)
+        #expect(shoulder([0: 6]) == .red)
+        #expect(shoulder([-2: 4, -1: 4, 0: 4]) == .red)              // three mornings ≥ 4
+        #expect(shoulder([-2: 3, -1: 4, 0: 4]) == .yellow)
+        #expect(shoulder([0: 1], session: [-1: 4]) == .yellow)        // pain under load yesterday
+        #expect(shoulder([0: 1], session: [-1: 3]) == .green)
+        #expect(shoulder([0: 2], throwing: [-1: 3]) == .yellow)       // much throwing yesterday and 2 this morning
+        #expect(shoulder([0: 1], throwing: [-1: 3]) == .green)
+        #expect(shoulder([0: 2], throwing: [-1: 2]) == .green)
+        #expect(shoulder([0: 2], throwing: [-2: 3]) == .green)        // only yesterday counts
+    }
+
+    @Test func lightConditionsReadAsText() {
+        #expect(PlanFormat.condition(PlanCondition(metric: "shoulder_light", min: nil, max: 0)) == "Schulter-Ampel Grün")
+        #expect(PlanFormat.condition(PlanCondition(metric: "shoulder_light", min: 1, max: nil)) == "Schulter-Ampel Gelb oder Rot")
+        #expect(PlanFormat.condition(PlanCondition(metric: "knee_light", min: nil, max: 1)) == "Knie-Ampel höchstens Gelb")
     }
 
     @Test func conditionsAreMetViolatedOrOpen() {
@@ -157,6 +185,14 @@ struct PlanEvaluationTests {
         #expect(readiness.values[.kneeMorning] == 4)
         #expect(readiness.values[.shoulderMorning] == 3)
         #expect(readiness.kneeLight == .yellow)
+        #expect(readiness.shoulderLight == .yellow)
+
+        let calm = [today: MorningPain(knee: 0, shoulder: 2)]
+        let afterThrowing = PlanReadiness.make(on: today, morning: calm, sessionKnee: [:], throwVolume: [day(-1): 3], calendar: berlin)
+        #expect(afterThrowing.shoulderLight == .yellow)
+        #expect(afterThrowing.kneeLight == .green)
+        let condition = [PlanCondition(metric: "shoulder_light", min: nil, max: 0)]
+        #expect(PlanEvaluation.state(of: condition, readiness: afterThrowing) == .violated)
 
         let plan = try! PlanDocument.decode(Data(PlanDocumentTests.json.utf8))
         #expect(PlanEvaluation.activeRules(plan, readiness: readiness).map(\.id) == ["schulter"])

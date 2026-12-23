@@ -8,6 +8,7 @@ nonisolated enum PlanMetric: String, CaseIterable, Sendable {
     case backMorning = "back_morning"
     case soreness
     case kneeLight = "knee_light"
+    case shoulderLight = "shoulder_light"
 }
 
 /// Morning values of one day, the input for conditions. Left/right are combined to the higher value.
@@ -19,33 +20,68 @@ nonisolated struct MorningPain: Sendable, Equatable {
     var soreness: Int?
 }
 
-/// Knee traffic light as defined in the plan rules. Orientation only, not a medical assessment.
-nonisolated enum KneeLight: Int, Sendable, Comparable {
+/// Traffic light for a joint, computed by the app (docs/plan-format.md): 0 = green, 1 = yellow, 2 = red.
+/// Orientation only, not a medical assessment.
+nonisolated enum PainLight: Int, Sendable, Comparable {
     case green = 0
     case yellow = 1
     case red = 2
 
-    static func < (lhs: KneeLight, rhs: KneeLight) -> Bool { lhs.rawValue < rhs.rawValue }
+    static func < (lhs: PainLight, rhs: PainLight) -> Bool { lhs.rawValue < rhs.rawValue }
 
+    /// Knee light.
     /// - Parameters:
-    ///   - morningKnee: highest knee value of the morning check per day (0–10).
-    ///   - sessionKnee: highest knee pain during sessions per day (0–10).
+    ///   - morning: highest knee value of the morning check per day (0–10).
+    ///   - session: highest knee pain during sessions per day (0–10).
     /// - Returns: `nil` without a morning value for `day`.
-    static func assess(on day: Date, morningKnee: [Date: Int], sessionKnee: [Date: Int], calendar: Calendar = .current) -> KneeLight? {
-        let day = LocalDay.start(of: day, calendar: calendar)
-        guard let today = morningKnee[day],
-              let yesterday = calendar.date(byAdding: .day, value: -1, to: day),
-              let dayBefore = calendar.date(byAdding: .day, value: -2, to: day) else { return nil }
-        let previous = morningKnee[yesterday]
-        let earlier = morningKnee[dayBefore]
+    static func knee(on day: Date, morning: [Date: Int], session: [Date: Int], calendar: Calendar = .current) -> PainLight? {
+        guard let days = Days(day, calendar: calendar), let today = morning[days.today] else { return nil }
+        let previous = morning[days.yesterday]
+        let earlier = morning[days.dayBefore]
 
         if today > 5 { return .red }
         // "Pain longer than 48 h", approximated: three mornings in a row at 4 or more.
         if today >= 4, let previous, previous >= 4, let earlier, earlier >= 4 { return .red }
         if today >= 4 { return .yellow }
-        if let underLoad = sessionKnee[yesterday], underLoad >= 4 { return .yellow }
+        if let underLoad = session[days.yesterday], underLoad >= 4 { return .yellow }
         if today >= 3, let previous, let earlier, earlier < previous, previous < today { return .yellow }
         return .green
+    }
+
+    /// Shoulder light.
+    /// - Parameters:
+    ///   - morning: highest shoulder value of the morning check per day (0–10).
+    ///   - session: highest shoulder pain during sessions per day (0–10).
+    ///   - throwVolume: highest throwing volume per day (index of `SessionScales.throwVolumes`, 3 = viel).
+    /// - Returns: `nil` without a morning value for `day`.
+    static func shoulder(on day: Date, morning: [Date: Int], session: [Date: Int], throwVolume: [Date: Int],
+                         calendar: Calendar = .current) -> PainLight? {
+        guard let days = Days(day, calendar: calendar), let today = morning[days.today] else { return nil }
+        if today > 5 { return .red }
+        if today >= 4, let previous = morning[days.yesterday], previous >= 4,
+           let earlier = morning[days.dayBefore], earlier >= 4 { return .red }
+        // From 3 on, the plan's shoulder rules apply anyway.
+        if today >= 3 { return .yellow }
+        if let underLoad = session[days.yesterday], underLoad >= 4 { return .yellow }
+        if let volume = throwVolume[days.yesterday], volume >= highThrowVolume, today >= 2 { return .yellow }
+        return .green
+    }
+
+    /// "viel" in `SessionScales.throwVolumes`.
+    static let highThrowVolume = 3
+
+    private struct Days {
+        let today: Date
+        let yesterday: Date
+        let dayBefore: Date
+
+        init?(_ day: Date, calendar: Calendar) {
+            today = LocalDay.start(of: day, calendar: calendar)
+            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: today),
+                  let dayBefore = calendar.date(byAdding: .day, value: -2, to: today) else { return nil }
+            self.yesterday = yesterday
+            self.dayBefore = dayBefore
+        }
     }
 }
 
@@ -53,9 +89,11 @@ nonisolated enum KneeLight: Int, Sendable, Comparable {
 nonisolated struct PlanReadiness: Sendable, Equatable {
     var values: [PlanMetric: Double] = [:]
 
-    var kneeLight: KneeLight? { values[.kneeLight].flatMap { KneeLight(rawValue: Int($0)) } }
+    var kneeLight: PainLight? { values[.kneeLight].flatMap { PainLight(rawValue: Int($0)) } }
+    var shoulderLight: PainLight? { values[.shoulderLight].flatMap { PainLight(rawValue: Int($0)) } }
 
-    static func make(on day: Date, morning: [Date: MorningPain], sessionKnee: [Date: Int], calendar: Calendar = .current) -> PlanReadiness {
+    static func make(on day: Date, morning: [Date: MorningPain], sessionKnee: [Date: Int], sessionShoulder: [Date: Int] = [:],
+                     throwVolume: [Date: Int] = [:], calendar: Calendar = .current) -> PlanReadiness {
         let day = LocalDay.start(of: day, calendar: calendar)
         var readiness = PlanReadiness()
         if let pain = morning[day] {
@@ -66,8 +104,13 @@ nonisolated struct PlanReadiness: Sendable, Equatable {
             readiness.values[.soreness] = pain.soreness.map(Double.init)
         }
         let knee = morning.compactMapValues(\.knee)
-        if let light = KneeLight.assess(on: day, morningKnee: knee, sessionKnee: sessionKnee, calendar: calendar) {
+        if let light = PainLight.knee(on: day, morning: knee, session: sessionKnee, calendar: calendar) {
             readiness.values[.kneeLight] = Double(light.rawValue)
+        }
+        let shoulder = morning.compactMapValues(\.shoulder)
+        if let light = PainLight.shoulder(on: day, morning: shoulder, session: sessionShoulder, throwVolume: throwVolume,
+                                          calendar: calendar) {
+            readiness.values[.shoulderLight] = Double(light.rawValue)
         }
         return readiness
     }

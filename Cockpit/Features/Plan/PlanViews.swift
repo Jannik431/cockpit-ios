@@ -27,7 +27,10 @@ struct PlanCard: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Color.accentColor)
                 Spacer()
-                KneeLightChip(light: readiness.kneeLight)
+                HStack(spacing: 6) {
+                    PainLightChip(joint: "Knie", light: readiness.kneeLight)
+                    PainLightChip(joint: "Schulter", light: readiness.shoulderLight)
+                }
             }
 
             if let week {
@@ -366,15 +369,17 @@ struct UnitBadge: View {
     }
 }
 
-struct KneeLightChip: View {
-    let light: KneeLight?
+/// "Knie Grün", "Schulter Gelb", "Knie offen" (morning check missing).
+struct PainLightChip: View {
+    let joint: String
+    let light: PainLight?
 
     var body: some View {
         switch light {
-        case .green: StatusChip(text: "Knie Grün", tint: .green)
-        case .yellow: StatusChip(text: "Knie Gelb", tint: .yellow)
-        case .red: StatusChip(text: "Knie Rot", tint: .red)
-        case nil: StatusChip(text: "Knie offen", tint: .gray)
+        case .green: StatusChip(text: "\(joint) Grün", tint: .green)
+        case .yellow: StatusChip(text: "\(joint) Gelb", tint: .yellow)
+        case .red: StatusChip(text: "\(joint) Rot", tint: .red)
+        case nil: StatusChip(text: "\(joint) offen", tint: .gray)
         }
     }
 }
@@ -382,11 +387,14 @@ struct KneeLightChip: View {
 extension PlanFormat {
     /// e.g. "Schulter morgens ≤ 2", "Knie-Ampel Grün".
     nonisolated static func condition(_ condition: PlanCondition) -> String {
-        if condition.metric == PlanMetric.kneeLight.rawValue {
+        let lights: [String: String] = [PlanMetric.kneeLight.rawValue: "Knie-Ampel", PlanMetric.shoulderLight.rawValue: "Schulter-Ampel"]
+        if let light = lights[condition.metric] {
             switch (condition.min, condition.max) {
-            case (_, 0?): return "Knie-Ampel Grün"
-            case (_, 1?): return "Knie-Ampel höchstens Gelb"
-            default: return "Knie-Ampel"
+            case (_, 0?): return "\(light) Grün"
+            case (_, 1?): return "\(light) höchstens Gelb"
+            case (1?, nil): return "\(light) Gelb oder Rot"
+            case (2?, nil): return "\(light) Rot"
+            default: return light
             }
         }
         let name = switch PlanMetric(rawValue: condition.metric) {
@@ -395,7 +403,7 @@ extension PlanFormat {
         case .elbowMorning: "Ellenbogen morgens"
         case .backMorning: "Rücken morgens"
         case .soreness: "Muskelkater"
-        case .kneeLight, nil: condition.metric
+        case .kneeLight, .shoulderLight, nil: condition.metric
         }
         switch (condition.min, condition.max) {
         case let (min?, max?): return "\(name) \(number(min))–\(number(max))"

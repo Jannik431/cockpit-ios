@@ -73,11 +73,20 @@ enum TrainingData {
             )
         }
         var sessionKnee: [Date: Int] = [:]
-        for session in sessions where session.day >= first && session.day <= day {
-            guard let value = [session.kneePainLeft, session.kneePainRight].compactMap({ $0 }).max() else { continue }
-            sessionKnee[session.day] = max(sessionKnee[session.day] ?? value, value)
+        var sessionShoulder: [Date: Int] = [:]
+        var throwVolume: [Date: Int] = [:]
+        func keepHighest(_ value: Int?, in values: inout [Date: Int], on day: Date) {
+            guard let value else { return }
+            values[day] = max(values[day] ?? value, value)
         }
-        return PlanReadiness.make(on: day, morning: morning, sessionKnee: sessionKnee, calendar: calendar)
+        for session in sessions where session.day >= first && session.day <= day {
+            keepHighest([session.kneePainLeft, session.kneePainRight].compactMap { $0 }.max(), in: &sessionKnee, on: session.day)
+            keepHighest([session.shoulderPainLeft, session.shoulderPainRight].compactMap { $0 }.max(), in: &sessionShoulder,
+                        on: session.day)
+            keepHighest(session.throwVolume, in: &throwVolume, on: session.day)
+        }
+        return PlanReadiness.make(on: day, morning: morning, sessionKnee: sessionKnee, sessionShoulder: sessionShoulder,
+                                  throwVolume: throwVolume, calendar: calendar)
     }
 
     /// Logged plan units per day, to mark planned sessions as done.

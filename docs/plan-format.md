@@ -207,6 +207,7 @@ Die App wertet beides mit den Werten des Morgen-Checks aus und entscheidet nicht
 | `elbow_morning`, `back_morning` | Ellenbogen, Rücken morgens |
 | `soreness` | Muskelkater 1–7 |
 | `knee_light` | Knie-Ampel, von der App berechnet: 0 = Grün, 1 = Gelb, 2 = Rot. `{ "metric": "knee_light", "max": 0 }` heißt „nur bei Grün“. |
+| `shoulder_light` | Schulter-Ampel, von der App berechnet, gleiche Werte. `{ "metric": "shoulder_light", "min": 1 }` an einer Regel heißt „Hinweis bei Gelb oder Rot“. |
 
 **Knie-Ampel (`knee_light`)**, berechnet aus Morgen-Check und Einheiten:
 
@@ -215,6 +216,14 @@ Die App wertet beides mit den Werten des Morgen-Checks aus und entscheidet nicht
 - **Grün** sonst. Fehlt der heutige Morgenwert, bleibt die Ampel offen.
 
 Knie morgens ist jeweils der höhere Wert von links und rechts.
+
+**Schulter-Ampel (`shoulder_light`)**, berechnet aus Morgen-Check, Einheiten und Wurfvolumen:
+
+- **Rot**, wenn Schulter morgens > 5 oder an 3 Morgen in Folge ≥ 4.
+- **Gelb**, wenn Schulter morgens 3–5 (ab 3 greifen die Schulter-Regeln des Plans), oder Schulterschmerz in einer Einheit am Vortag ≥ 4, oder Wurfvolumen „viel“ am Vortag und Schulter morgens ≥ 2.
+- **Grün** sonst. Fehlt der heutige Morgenwert, bleibt die Ampel offen.
+
+Schulter morgens und in der Einheit ist jeweils der höhere Wert von links und rechts.
 
 Unbekannte Metriken ignoriert die App; dann bleibt nur der Text.
 
@@ -244,7 +253,7 @@ datum,einheit,session_id,item_id,uebung_id,uebung,rolle,kategorie,mass,soll_saet
 
 ## Entscheidungen
 
-- Die App berechnet die Knie-Ampel selbst (siehe oben).
+- Die App berechnet Knie- und Schulter-Ampel selbst (siehe oben). Die Grenzwerte der Schulter-Ampel sind ein erster Entwurf und werden mit den Physio-Vorgaben abgeglichen.
 - Nach dem Eintragen einer Übung zeigt die App den Vorschlag für das nächste Mal nach `progression`: Alle Sätze an der oberen Wiederholungsgrenze und RIR mindestens `rir_min` → +`step_kg`, sonst gleiches Gewicht. Die Ziele der nächsten Woche setzt weiter die Planung.
 - Frei zusammengesetzte Einheiten (z. B. in Pausenwochen) bekommen die nächstliegende Einheit aus der festen Liste; die eigentliche Bezeichnung steht in `title` und im Trainingslog (`session_id`).
 
