@@ -111,6 +111,8 @@ struct ScreenshotTests {
         let logs = Dictionary(uniqueKeysWithValues: PreviewData.exerciseLogs(on: now).map { ($0.itemID, $0) })
         let expandedIDs: Set<String> = ["w17-a-3", "w17-a-4"]
         let view = VStack(spacing: 12) {
+            WorkoutHero(session: session, progress: PlanEvaluation.progress(of: session, rows: logs.values.map(\.row)),
+                        startedAt: Date.now.addingTimeInterval(-24 * 60 - 13), start: {})
             ForEach(session.items.prefix(4)) { item in
                 ExerciseCard(item: item, exercise: plan.exercise(item.exercise), session: session, day: LocalDay.logicalToday(now),
                              order: 0, existing: logs[item.id], last: nil, readiness: nil,
@@ -122,6 +124,7 @@ struct ScreenshotTests {
         .padding(.horizontal)
         .padding(.vertical, 12)
         .frame(width: 393)
+        .tint(SessionKind.gym.tint)
         .background(Theme.screenBackground)
         .environment(\.colorScheme, scheme)
         .environment(\.locale, Locale(identifier: "de_DE"))

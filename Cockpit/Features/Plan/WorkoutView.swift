@@ -90,6 +90,7 @@ struct WorkoutView: View {
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
+            .tint(session.kind.tint)
             .background(Theme.screenBackground)
             .safeAreaInset(edge: .bottom) { restBar }
             .navigationTitle(session.title)
@@ -98,7 +99,6 @@ struct WorkoutView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Schließen", systemImage: "chevron.down") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) { timerButton }
                 // The decimal pad has no return key.
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
@@ -129,30 +129,10 @@ struct WorkoutView: View {
     // MARK: - Header and timers
 
     private func header(entries: [String: ExerciseLog]) -> some View {
-        let progress = PlanEvaluation.progress(of: session, rows: entries.values.map(\.row))
-        return HStack(spacing: 12) {
-            UnitBadge(unit: session.unit, large: true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(progress.entered) von \(progress.total) Übungen")
-                    .font(.subheadline.weight(.semibold))
-                ProgressView(value: Double(progress.entered), total: Double(max(progress.total, 1)))
-                    .tint(session.kind.tint)
-            }
-        }
-        .padding(.vertical, 6)
-    }
-
-    @ViewBuilder
-    private var timerButton: some View {
-        if let active = tracker.active, active.sessionID == session.id {
-            Text(active.startedAt, style: .timer)
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(session.kind.tint)
-                .accessibilityLabel("Trainingszeit")
-        } else {
-            Button("Start", systemImage: "play.fill") { tracker.start(session, day: day) }
-                .labelStyle(.titleAndIcon)
-        }
+        WorkoutHero(session: session,
+                    progress: PlanEvaluation.progress(of: session, rows: entries.values.map(\.row)),
+                    startedAt: tracker.active?.sessionID == session.id ? tracker.active?.startedAt : nil,
+                    start: { tracker.start(session, day: day) })
     }
 
     @ViewBuilder
@@ -433,7 +413,16 @@ struct ExerciseCard: View {
             }
 
             if hasSets {
-                VStack(spacing: 8) {
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("Satz")
+                            .frame(width: 30, alignment: .leading)
+                        Text(setsColumnTitle)
+                        Spacer()
+                        Text("erledigt")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                     ForEach(sets.indices, id: \.self) { index in
                         setRow(index)
                     }
@@ -526,10 +515,12 @@ struct ExerciseCard: View {
 
     private func setRow(_ index: Int) -> some View {
         let draft = sets.indices.contains(index) ? sets[index] : SetDraft(reps: 0, done: false)
+        let isNext = !draft.done && sets.firstIndex(where: { !$0.done }) == index
+        let tint = session.kind.tint
         return HStack(spacing: 12) {
             Text("\(index + 1)")
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(draft.done ? Color.green : (isNext ? tint : .secondary))
                 .frame(width: 18)
             CountStepper(value: repBinding(index), step: measure == .s ? 5 : 1, unit: unitLabel)
             Spacer()
@@ -537,23 +528,44 @@ struct ExerciseCard: View {
                 toggleSet(index)
             } label: {
                 Image(systemName: draft.done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 34))
-                    .foregroundStyle(draft.done ? Color.green : session.kind.tint)
+                    .font(.system(size: 36))
+                    .foregroundStyle(draft.done ? Color.green : tint)
                     .contentTransition(.symbolEffect(.replace))
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(draft.done ? "Satz \(index + 1) erledigt" : "Satz \(index + 1) abhaken")
             .sensoryFeedback(.success, trigger: draft.done) { _, done in done }
         }
-        .padding(.vertical, 2)
-        .opacity(draft.done ? 0.75 : 1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(rowBackground(done: draft.done, isNext: isNext), in: .rect(cornerRadius: 14))
+    }
+
+    private func rowBackground(done: Bool, isNext: Bool) -> Color {
+        if done { return Color.green.opacity(0.1) }
+        if isNext { return session.kind.tint.opacity(0.1) }
+        return Color.secondary.opacity(0.06)
+    }
+
+    /// "Wdh · Ziel 3–5", "Sekunden · Ziel 45".
+    private var setsColumnTitle: String {
+        let name = switch measure {
+        case .s: "Sekunden"
+        case .m: "Meter"
+        default: exercise?.perSide == true ? "Wdh je Seite" : "Wdh"
+        }
+        let target: String? = switch measure {
+        case .s, .m: item.target.map(PlanFormat.number) ?? item.reps.map(PlanFormat.range)
+        default: item.reps.map(PlanFormat.range)
+        }
+        return target.map { "\(name) · Ziel \($0)" } ?? name
     }
 
     private var unitLabel: String? {
         switch measure {
         case .s: "s"
         case .m: "m"
-        default: exercise?.perSide == true ? "/Seite" : nil
+        default: nil
         }
     }
 
@@ -672,6 +684,86 @@ extension ExerciseLog {
     }
 }
 
+/// Top of the training screen: training time (or start), progress ring.
+struct WorkoutHero: View {
+    let session: PlanSession
+    let progress: SessionProgress
+    let startedAt: Date?
+    let start: () -> Void
+
+    var body: some View {
+        let tint = session.kind.tint
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    UnitBadge(unit: session.unit)
+                    if let minutes = session.durationMin {
+                        Text("ca. \(minutes) min")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if let startedAt {
+                    Text(startedAt, style: .timer)
+                        .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.primary)
+                        .accessibilityLabel("Trainingszeit")
+                    Text("Trainingszeit")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Button(action: start) {
+                        Label("Training starten", systemImage: "play.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 6)
+                            .frame(minHeight: 40)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(tint)
+                    Text("Startet auch mit dem ersten abgehakten Satz.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            ProgressRing(value: Double(progress.entered), total: Double(max(progress.total, 1)), tint: tint) {
+                VStack(spacing: 0) {
+                    Text("\(progress.entered)/\(progress.total)")
+                        .font(.headline.monospacedDigit())
+                    Text("Übungen")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 84, height: 84)
+        }
+        .card()
+    }
+
+}
+
+// MARK: - Progress ring
+
+struct ProgressRing<Label: View>: View {
+    let value: Double
+    let total: Double
+    let tint: Color
+    @ViewBuilder var label: Label
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(tint.opacity(0.15), lineWidth: 9)
+            Circle()
+                .trim(from: 0, to: min(value / total, 1))
+                .stroke(tint, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.snappy, value: value)
+            label
+        }
+    }
+}
+
 // MARK: - Rest bar
 
 /// Countdown at the bottom of the training screen.
@@ -746,8 +838,9 @@ struct RoundButton: View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
+                .foregroundStyle(.tint)
                 .frame(width: 36, height: 36)
-                .background(Color.accentColor.opacity(0.14), in: .circle)
+                .background(.tint.opacity(0.14), in: .circle)
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(systemImage == "plus" ? "mehr" : "weniger")
@@ -769,7 +862,8 @@ struct RIRPicker: View {
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .foregroundStyle(selected ? Color.white : Color.primary)
-                        .background(selected ? Color.accentColor : Color.secondary.opacity(0.12), in: .rect(cornerRadius: 9))
+                        .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary.opacity(0.12)),
+                                    in: .rect(cornerRadius: 9))
                 }
                 .buttonStyle(.borderless)
             }
