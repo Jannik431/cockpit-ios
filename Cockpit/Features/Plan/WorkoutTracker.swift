@@ -61,6 +61,13 @@ nonisolated struct ActiveWorkout: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// A finished training, kept for a few days so the summary can add up all trainings of a day.
+nonisolated struct FinishedTraining: Codable, Equatable, Sendable {
+    let sessionID: String
+    let day: Date
+    let elapsed: TimeInterval
+}
+
 /// Training and rest timers. The rest end is also scheduled as a local notification, so it arrives with the
 /// screen locked; the app itself only shows the countdown.
 ///
@@ -75,6 +82,11 @@ final class WorkoutTracker {
     private(set) var workouts: [ActiveWorkout] = [] {
         didSet { persist() }
     }
+    private(set) var finished: [FinishedTraining] = [] {
+        didSet { persistFinished() }
+    }
+    /// Finished trainings older than this are dropped.
+    static let finishedKeepDays = 14
 
     @ObservationIgnored private let storageKey: String
     @ObservationIgnored private let legacyKey = "workout.active"
@@ -84,6 +96,10 @@ final class WorkoutTracker {
     init(storageKey: String = "workout.list") {
         self.storageKey = storageKey
         let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: storageKey + ".finished"),
+           let stored = try? JSONDecoder().decode([FinishedTraining].self, from: data) {
+            finished = stored
+        }
         if let data = defaults.data(forKey: storageKey), let stored = try? JSONDecoder().decode([ActiveWorkout].self, from: data) {
             workouts = stored
         } else if let data = defaults.data(forKey: legacyKey), let single = try? JSONDecoder().decode(ActiveWorkout.self, from: data) {
@@ -96,6 +112,12 @@ final class WorkoutTracker {
     var running: ActiveWorkout? { workouts.first(where: \.isRunning) }
 
     func workout(for sessionID: String) -> ActiveWorkout? { workouts.first { $0.sessionID == sessionID } }
+
+    /// Active time of all trainings filed under `day`: finished ones plus those still open.
+    func trainingTime(on day: Date, now: Date = .now) -> TimeInterval {
+        finished.filter { $0.day == day }.reduce(0) { $0 + $1.elapsed }
+            + workouts.filter { $0.day == day }.reduce(0) { $0 + $1.elapsed(at: now) }
+    }
 
     /// Starts or resumes the training of `session`; a running training of another session is paused.
     func start(_ session: PlanSession, day: Date, now: Date = .now) {
@@ -161,8 +183,12 @@ final class WorkoutTracker {
     func finish(_ sessionID: String, now: Date = .now) -> ActiveWorkout? {
         guard let current = workout(for: sessionID) else { return nil }
         if current.isRunning { cancelRestNotification() }
+        let result = Self.paused(current, at: now)
+        let cutoff = now.addingTimeInterval(-Double(Self.finishedKeepDays) * 86_400)
+        finished = finished.filter { $0.day >= cutoff }
+            + [FinishedTraining(sessionID: sessionID, day: result.day, elapsed: result.accumulated)]
         workouts = workouts.filter { $0.sessionID != sessionID }
-        return Self.paused(current, at: now)
+        return result
     }
 
     // MARK: - Private
@@ -190,6 +216,12 @@ final class WorkoutTracker {
             UserDefaults.standard.removeObject(forKey: storageKey)
         } else if let data = try? JSONEncoder().encode(list) {
             UserDefaults.standard.set(data, forKey: storageKey)
+        }
+    }
+
+    private func persistFinished() {
+        if let data = try? JSONEncoder().encode(finished) {
+            UserDefaults.standard.set(data, forKey: storageKey + ".finished")
         }
     }
 

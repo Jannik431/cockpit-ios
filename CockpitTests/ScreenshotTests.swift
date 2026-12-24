@@ -66,15 +66,40 @@ struct ScreenshotTests {
     @Test(.enabled(if: directory != nil))
     func workoutReview() throws {
         let now = Calendar.current.date(bySettingHour: 21, minute: 15, second: 0, of: .now)!
-        let summary = WorkoutSummary(sessionID: "w17-a", unit: "A", title: "Beine schwer + Zug", day: now, startedAt: now,
-                                     duration: 3120, entered: 5, total: 6, sets: 14, volumeKg: 4180,
-                                     increases: ["Trap Bar · Top-Set: 122,5 kg (+2,5)"], needsManualLoad: true)
+        let summary = WorkoutSummary(
+            sessionID: "w17-a", unit: "A", title: "Beine schwer + Zug", day: now, startedAt: now, sessionDuration: 3120,
+            totalDuration: 3720, units: ["A", "C"],
+            exercises: [
+                .init(id: "1", unit: "A", name: "Aufwärmen", detail: "erledigt", volumeKg: nil, isBest: false, skipped: false),
+                .init(id: "2", unit: "A", name: "Trap Bar · Top-Set", detail: "122,5 kg · 5/5 · RIR 1", volumeKg: 1225, isBest: true, skipped: false),
+                .init(id: "3", unit: "A", name: "Klimmzug (Gesamtlast)", detail: "92,5 kg · 6/5/5 · RIR 2", volumeKg: 1480, isBest: false, skipped: false),
+                .init(id: "4", unit: "A", name: "Split Squat", detail: "40 kg · 10/9 · RIR 2", volumeKg: 760, isBest: false, skipped: false),
+                .init(id: "5", unit: "C", name: "Bizeps LH/KH", detail: "27,5 kg · 12/10 · RIR 1", volumeKg: 605, isBest: false, skipped: false),
+                .init(id: "6", unit: "A", name: "Nordic", detail: "entfallen", volumeKg: nil, isBest: false, skipped: true),
+            ],
+            sets: 12, volumeKg: 4070, increases: ["Trap Bar · Top-Set: 125 kg (+2,5)"], needsManualLoad: true)
         try render(screen(WorkoutSummaryView(summary: summary, enterLoad: {}).content, title: "", scheme: .light), name: "workout-summary")
 
         let weight = TrendsDashboard(days: PreviewData.days(endingAt: now, count: 120),
                                      entries: PreviewData.entries(endingAt: now, count: 120),
                                      today: LocalDay.logicalToday(now), metric: .constant(.weight))
         try render(screen(weight, title: "Trends", scheme: .light), name: "workout-weight")
+
+        let form = DayForm(level: .easy, signals: [
+            DaySignal(id: "sleep", text: "Schlaf 5:40 h (−1:10)", strength: .clear, kind: .body),
+            DaySignal(id: "energy", text: "Energie 3 (sonst 5)", strength: .slight, kind: .feeling),
+            DaySignal(id: "Knie", text: "Knie Gelb", strength: .slight, kind: .joint),
+        ], points: 4)
+        let lifts = [
+            PerformanceForm.Lift(exerciseID: "trap_bar", role: "top", name: "Trap Bar · Top-Set", latest: 147, best: 147,
+                                 lastDay: now, entries: 6, trend: .up),
+            PerformanceForm.Lift(exerciseID: "bench", role: "top", name: "Bank · Top-Set", latest: 99, best: 102,
+                                 lastDay: now, entries: 5, trend: .flat),
+            PerformanceForm.Lift(exerciseID: "pullup", role: nil, name: "Klimmzug (Gesamtlast)", latest: 108, best: 116,
+                                 lastDay: now, entries: 4, trend: .down),
+        ]
+        try render(screen(VStack(spacing: 12) { DayFormCard(form: form); PerformanceCard(lifts: lifts) }, title: "", scheme: .light),
+                   name: "workout-form")
 
         let symptoms = QuestionRow(question: QuestionCatalog.question("symptoms")!, answer: .constant(.list([1, 5])))
         try render(screen(symptoms, title: "", scheme: .light), name: "workout-symptoms")

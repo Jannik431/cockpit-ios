@@ -124,7 +124,9 @@ struct DashboardView: View {
                 if let plan = planStore.currentDocument {
                     WorkoutView(session: target.session, plan: plan, day: target.day,
                                 readiness: TrainingData.planReadiness(on: target.day, entries: entries, sessions: sessions),
-                                onFinish: { finished in prepareSummary(session: target.session, plan: plan, workout: finished) })
+                                onFinish: { finished in
+                                    prepareSummary(session: target.session, plan: plan, day: target.day, workout: finished)
+                                })
                 }
             }
             .sheet(item: $sheet) { sheet in
@@ -237,16 +239,18 @@ struct DashboardView: View {
         }
     }
 
-    private func prepareSummary(session: PlanSession, plan: PlanDocument, workout finished: ActiveWorkout?) {
-        let rows = exerciseLogs.filter { $0.sessionID == session.id }.map(\.row)
-        // Nothing entered and the timer never ran: nothing to sum up.
-        guard finished != nil || !rows.isEmpty else { return }
+    private func prepareSummary(session: PlanSession, plan: PlanDocument, day: Date, workout finished: ActiveWorkout?) {
+        let rows = exerciseLogs.map(\.row)
+        let day = finished?.day ?? day
+        // Nothing entered that day and the timer never ran: nothing to sum up.
+        guard finished != nil || rows.contains(where: { $0.day == day }) else { return }
         let end = Date.now
         let coveredByWatch = finished.map { training in
             workouts.contains { $0.start < end && $0.end > training.startedAt }
         } ?? true
-        finishedSummary = WorkoutSummary.make(session: session, plan: plan, rows: rows, workout: finished,
-                                              coveredByWatch: coveredByWatch)
+        let total = tracker.trainingTime(on: day, now: end)
+        finishedSummary = WorkoutSummary.make(session: session, plan: plan, rows: rows, day: day, workout: finished,
+                                              totalDuration: total > 0 ? total : nil, coveredByWatch: coveredByWatch)
     }
 
     private func showSummary() {
@@ -258,7 +262,7 @@ struct DashboardView: View {
     /// Session log with the training's start and active time (pauses between visits excluded).
     private func enterLoad(for summary: WorkoutSummary) {
         guard let start = summary.startedAt else { return }
-        let minutes = max(5, Int(((summary.duration ?? 0) / 60).rounded()))
+        let minutes = max(5, Int(((summary.sessionDuration ?? 0) / 60).rounded()))
         sheet = .session(SessionDraft(day: summary.day,
                                       manual: ManualSession(start: start, durationMin: minutes, planUnit: summary.unit)))
     }

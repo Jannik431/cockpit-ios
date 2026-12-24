@@ -57,6 +57,7 @@ struct WorkoutView: View {
                                 order: session.items.firstIndex(of: item) ?? 0,
                                 existing: entries[item.id],
                                 last: ExerciseEntryLogic.last(exerciseID: item.exercise, role: item.role, before: day, in: history),
+                                previous: history.filter { $0.exerciseID == item.exercise && $0.role == item.role && $0.day < day },
                                 readiness: readiness,
                                 isExpanded: expanded == item.id,
                                 toggle: { withAnimation(.snappy) { expanded = expanded == item.id ? nil : item.id } },
@@ -215,6 +216,8 @@ struct ExerciseCard: View {
     let order: Int
     let existing: ExerciseLog?
     let last: TrainingLogRow?
+    /// Earlier entries of the same exercise and role, for the performance comparison.
+    let previous: [TrainingLogRow]
     let readiness: PlanReadiness?
     let isExpanded: Bool
     let toggle: () -> Void
@@ -232,8 +235,8 @@ struct ExerciseCard: View {
     @FocusState private var noteFocused: Bool
 
     init(item: PlanItem, exercise: PlanExercise?, session: PlanSession, day: Date, order: Int, existing: ExerciseLog?,
-         last: TrainingLogRow?, readiness: PlanReadiness?, isExpanded: Bool, toggle: @escaping () -> Void,
-         setDone: @escaping (Int, Bool) -> Void) {
+         last: TrainingLogRow?, previous: [TrainingLogRow] = [], readiness: PlanReadiness?, isExpanded: Bool,
+         toggle: @escaping () -> Void, setDone: @escaping (Int, Bool) -> Void) {
         self.item = item
         self.exercise = exercise
         self.session = session
@@ -241,6 +244,7 @@ struct ExerciseCard: View {
         self.order = order
         self.existing = existing
         self.last = last
+        self.previous = previous
         self.readiness = readiness
         self.isExpanded = isExpanded
         self.toggle = toggle
@@ -461,8 +465,11 @@ struct ExerciseCard: View {
                 VStack(alignment: .leading, spacing: 4) {
                     let e1rm = TrainingLog.e1rm(value: value, reps: doneReps, rir: rir, measure: measure.rawValue)
                     Text([status.title, e1rm.map { "e1RM \(ExerciseEntryLogic.weight($0)) kg" }].compactMap { $0 }.joined(separator: " · "))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    if let e1rm {
+                        PerformanceLine(comparison: PerformanceForm.compare(today: e1rm, history: previous))
+                    }
                     if isComplete, let advice = TrainingLog.advice(progression: item.progression, value: value, reps: doneReps,
                                                                     rir: rir, targetSets: item.sets) {
                         Label(ExerciseEntryLogic.adviceText(advice), systemImage: "arrow.up.forward.circle")
@@ -763,6 +770,31 @@ nonisolated enum WorkoutFormat {
     static func minutes(_ seconds: TimeInterval) -> String {
         let total = Int((seconds / 60).rounded())
         return total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
+    }
+}
+
+// MARK: - Performance
+
+/// Today's e1RM against the last sessions of the same exercise: "+3 % zum Schnitt", "Neuer Bestwert".
+struct PerformanceLine: View {
+    let comparison: PerformanceForm.Comparison
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let change = comparison.vsRecent {
+                Label("\(PerformanceForm.percent(change)) zum Schnitt der letzten \(PerformanceForm.recentCount)",
+                      systemImage: change >= 0.01 ? "arrow.up.right" : (change <= -0.05 ? "arrow.down.right" : "arrow.right"))
+                    .foregroundStyle(change >= 0.01 ? Color.green : (change <= -0.05 ? Color.orange : Color.secondary))
+            }
+            if comparison.isBest {
+                Label("Neuer Bestwert", systemImage: "trophy.fill")
+                    .foregroundStyle(.yellow)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Color.yellow.opacity(0.15), in: .capsule)
+            }
+        }
+        .font(.footnote.weight(.semibold))
     }
 }
 

@@ -80,11 +80,13 @@ enum TrendMetric: String, CaseIterable, Identifiable {
 struct TrendsView: View {
     @Query(sort: \DailyMetrics.day) private var days: [DailyMetrics]
     @Query(sort: \QuestionnaireEntry.day) private var entries: [QuestionnaireEntry]
+    @Query private var exerciseLogs: [ExerciseLog]
     @AppStorage(TrendMetric.storageKey) private var metric: TrendMetric = .zeppHRV
 
     var body: some View {
         ScrollView {
-            TrendsDashboard(days: days, entries: entries, today: LocalDay.logicalToday(), metric: $metric)
+            TrendsDashboard(days: days, entries: entries, today: LocalDay.logicalToday(), metric: $metric,
+                            lifts: PerformanceForm.lifts(rows: exerciseLogs.map(\.row), today: LocalDay.logicalToday()))
                 .padding(.horizontal)
                 .padding(.bottom, 24)
         }
@@ -99,6 +101,8 @@ struct TrendsDashboard: View {
     let entries: [QuestionnaireEntry]
     let today: Date
     @Binding var metric: TrendMetric
+    /// Main lifts for the strength card; `nil` hides it (screenshots of the body metrics only).
+    var lifts: [PerformanceForm.Lift]?
     @State var rangeDays = 90
 
     var body: some View {
@@ -108,6 +112,9 @@ struct TrendsDashboard: View {
             TrendCard(metric: metric, values: values, today: today, rangeDays: $rangeDays)
                 .id(metric)
             InfoRow(metric: metric)
+            if let lifts {
+                PerformanceCard(lifts: lifts)
+            }
         }
     }
 }

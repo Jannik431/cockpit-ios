@@ -55,6 +55,33 @@ struct DailyCardContent: View {
         }
     }
 
+    /// Morning readiness from the check-in, body values, joint lights and load (nil until the morning check).
+    private var dayForm: DayForm? {
+        let calendar = Calendar.current
+        guard let first = calendar.date(byAdding: .day, value: -DayFormCalculator.historyDays, to: shownDay) else { return nil }
+        var morning: [Date: [String: Int]] = [:]
+        for entry in entries where entry.phase == CheckInPhase.morning.rawValue && entry.day >= first && entry.day <= shownDay {
+            morning[entry.day] = entry.answers.compactMapValues(\.intValue)
+        }
+        var body = [BaselineMetric.sleep, .restingHR].map {
+            BaselineCalculator.assess($0, on: shownDay, values: DailyMetrics.values(for: $0, from: days))
+        }
+        // HRV from Zepp if measured today, otherwise from Apple Health.
+        let zepp = BaselineCalculator.assess(.zeppRMSSD, on: shownDay, values: TrendMetric.zeppHRV.values(days: [], entries: entries))
+        if case .available = zepp.status {
+            body.append(zepp)
+        } else {
+            body.append(BaselineCalculator.assess(.hrv, on: shownDay, values: DailyMetrics.values(for: .hrv, from: days)))
+        }
+        let readiness = TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions)
+        let loadEntries = TrainingData.loadEntries(workouts: workouts, logs: sessions)
+        let ratio = calendar.date(byAdding: .day, value: -1, to: shownDay).flatMap { yesterday in
+            LoadMetrics.summary(loadEntries, today: yesterday, firstDay: loadEntries.map(\.day).min() ?? yesterday).ratio
+        }
+        return DayFormCalculator.assess(on: shownDay, morning: morning, body: body, knee: readiness.kneeLight,
+                                        shoulder: readiness.shoulderLight, loadRatio: ratio)
+    }
+
     private var zeppModel: MetricTileModel {
         MetricTileModel.make(.zeppRMSSD, on: shownDay, values: TrendMetric.zeppHRV.values(days: [], entries: entries))
     }
@@ -91,6 +118,10 @@ struct DailyCardContent: View {
 
             CheckInCard(now: now, day: shownDay, entries: entries.filter { $0.day == shownDay },
                         open: openCheckIn, answerMidday: answerMidday)
+
+            if let dayForm {
+                DayFormCard(form: dayForm)
+            }
 
             if let plan {
                 PlanCard(

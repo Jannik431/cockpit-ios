@@ -82,34 +82,57 @@ struct WorkoutTrackerTests {
         #expect(workout.timerStart == Date(timeIntervalSinceReferenceDate: 100))
     }
 
-    @Test func summaryCountsEntriesSetsVolumeAndIncreases() {
-        let day = LocalDay.logicalToday(.now)
-        func row(_ item: String, _ exercise: String, value: Double?, reps: [Int], rir: Int?, status: TrainingLogStatus = .asPlanned) -> TrainingLogRow {
-            TrainingLogRow(day: day, unit: "A", sessionID: legs.id, itemID: item, exerciseID: exercise, exerciseName: exercise,
-                           measure: exercise == "warmup" ? "check" : "kg", value: value, reps: reps, rirLastSet: rir,
-                           setsDone: exercise == "warmup" ? 1 : reps.count, status: status, recordedAt: day)
+    @Test func summaryListsEveryExerciseOfTheDayWithVolumeAndBests() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin")!
+        let day = PlanDate.day("2027-01-05", calendar: calendar)!
+        let before = calendar.date(byAdding: .day, value: -4, to: day)!
+        func row(_ session: String, _ item: String, _ exercise: String, on date: Date, value: Double?, reps: [Int], rir: Int?,
+                 role: String? = nil, status: TrainingLogStatus = .asPlanned, minute: Int = 0) -> TrainingLogRow {
+            TrainingLogRow(day: date, unit: session == legs.id ? "A" : "C", sessionID: session, itemID: item, exerciseID: exercise,
+                           exerciseName: exercise, role: role, measure: exercise == "warmup" ? "check" : "kg", value: value, reps: reps,
+                           rirLastSet: rir, setsDone: exercise == "warmup" ? 1 : reps.count, status: status,
+                           recordedAt: date.addingTimeInterval(Double(minute) * 60))
         }
         let rows = [
-            row("w17-a-1", "warmup", value: nil, reps: [], rir: nil),
-            row("w17-a-3", "trap_bar", value: 120, reps: [5, 5], rir: 1),      // top of range at RIR 1
-            row("w17-a-4", "pullup", value: 90, reps: [6, 5, 5], rir: 2),
+            row(legs.id, "w17-a-3", "trap_bar", on: before, value: 115, reps: [5, 5], rir: 1, role: "top"),   // earlier best 134,2
+            row(legs.id, "w17-a-1", "warmup", on: day, value: nil, reps: [], rir: nil, minute: 1),
+            row(legs.id, "w17-a-3", "trap_bar", on: day, value: 120, reps: [5, 5], rir: 1, role: "top", minute: 10),
+            row(upper.id, "w17-c-9", "biceps", on: day, value: 30, reps: [10, 10], rir: 2, minute: 40),          // other session
+            row(legs.id, "w17-a-6", "nordic", on: day, value: nil, reps: [], rir: nil, status: .skipped, minute: 50),
         ]
-        var workout = ActiveWorkout(sessionID: legs.id, unit: "A", title: legs.title, day: day, startedAt: .now)
+        var workout = ActiveWorkout(sessionID: legs.id, unit: "A", title: legs.title, day: day, startedAt: day)
         workout.accumulated = 3000
         workout.runningSince = nil
 
-        let summary = WorkoutSummary.make(session: legs, plan: plan, rows: rows, workout: workout, coveredByWatch: false)
-        #expect(summary.entered == 3)
-        #expect(summary.sets == 6)
-        #expect(summary.volumeKg == 120 * 10 + 90 * 16)
-        #expect(summary.duration == 3000)
+        let summary = WorkoutSummary.make(session: legs, plan: plan, rows: rows, day: day, workout: workout,
+                                          totalDuration: 3600, coveredByWatch: false, calendar: calendar)
+        #expect(summary.exercises.map(\.name) == ["warmup", "trap_bar · Top-Set", "biceps", "nordic"])
+        #expect(summary.units == ["A", "C"])
+        #expect(summary.doneCount == 3)
+        #expect(summary.sets == 1 + 2 + 2)
+        #expect(summary.volumeKg == 120 * 10 + 30 * 20)
+        #expect(summary.exercises[1].isBest)          // 140 > 134,2 from four days before
+        #expect(!summary.exercises[2].isBest)         // no earlier entry: no best claimed
+        #expect(summary.exercises[3].skipped)
+        #expect(summary.totalDuration == 3600 && summary.sessionDuration == 3000)
         #expect(summary.needsManualLoad)
-        #expect(summary.increases.isEmpty)   // the synthetic plan has no progression rules
 
-        let watched = WorkoutSummary.make(session: legs, plan: plan, rows: rows, workout: workout, coveredByWatch: true)
-        #expect(!watched.needsManualLoad)
-        let afterwards = WorkoutSummary.make(session: legs, plan: plan, rows: rows, workout: nil, coveredByWatch: true)
-        #expect(!afterwards.needsManualLoad && afterwards.duration == nil)
+        let afterwards = WorkoutSummary.make(session: legs, plan: plan, rows: rows, day: day, workout: nil,
+                                             totalDuration: nil, coveredByWatch: true, calendar: calendar)
+        #expect(!afterwards.needsManualLoad && afterwards.sessionDuration == nil)
+    }
+
+    @Test func dayTimeAddsFinishedAndOpenTrainings() {
+        let tracker = tracker()
+        let t0 = Date(timeIntervalSince1970: 1_000_000)
+        let day = LocalDay.start(of: t0)
+        tracker.start(legs, day: day, now: t0)
+        tracker.start(upper, day: day, now: t0.addingTimeInterval(1200))      // legs paused after 20 min
+        tracker.finish(upper.id, now: t0.addingTimeInterval(1800))            // upper 10 min, finished
+        #expect(tracker.trainingTime(on: day, now: t0.addingTimeInterval(5000)) == 1800)
+        tracker.finish(legs.id, now: t0.addingTimeInterval(5000))
+        #expect(tracker.trainingTime(on: day) == 1800)
     }
 
     @Test func durationFormats() {
