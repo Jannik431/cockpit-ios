@@ -25,17 +25,19 @@ nonisolated enum ChartSeries {
         return result
     }
 
-    static func points(days: [Date], values: [Date: Double]) -> [ChartPoint] {
+    /// - Parameter maxGap: missing days that are still bridged by the line. 0 for daily values (every missing day
+    ///   is a gap); larger for values that are not measured daily, such as weigh-ins.
+    static func points(days: [Date], values: [Date: Double], maxGap: Int = 0) -> [ChartPoint] {
         var raw: [(day: Date, value: Double, segment: Int)] = []
         var segment = 0
-        var previousMissing = false
+        var missing = 0
         for day in days {
             guard let value = values[day] else {
-                previousMissing = true
+                missing += 1
                 continue
             }
-            if previousMissing, !raw.isEmpty { segment += 1 }
-            previousMissing = false
+            if missing > maxGap, !raw.isEmpty { segment += 1 }
+            missing = 0
             raw.append((day, value, segment))
         }
         let sizes = Dictionary(grouping: raw, by: \.segment).mapValues(\.count)

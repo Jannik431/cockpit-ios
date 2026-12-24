@@ -17,8 +17,8 @@ struct DailyCardContent: View {
     var sessions: [CompletedSession] = []
     var plan: PlanDocument?
     var exerciseLogs: [ExerciseLog] = []
-    /// A training in progress, shown as a banner on today.
-    var activeWorkout: ActiveWorkout?
+    /// Started trainings (running or paused), shown as a banner on today.
+    var trainings: [ActiveWorkout] = []
     /// Expiry of the app signature (free developer account), for the warning card.
     var appExpiresAt: Date?
     let syncState: HealthSync.State
@@ -37,7 +37,7 @@ struct DailyCardContent: View {
     var openPlanWeek: () -> Void = {}
     /// `nil` hides "Training starten".
     var openWorkout: ((PlanSession) -> Void)?
-    var resumeWorkout: () -> Void = {}
+    var resumeWorkout: (ActiveWorkout) -> Void = { _ in }
 
     private var today: Date { LocalDay.logicalToday(now) }
     private var shownDay: Date { day ?? today }
@@ -75,8 +75,8 @@ struct DailyCardContent: View {
                 EmptyView()
             }
 
-            if isToday, let activeWorkout {
-                ActiveWorkoutCard(workout: activeWorkout, resume: resumeWorkout)
+            if isToday, !trainings.isEmpty {
+                ActiveWorkoutCard(workouts: trainings, resume: resumeWorkout)
             }
 
             if isToday, AppExpiry.needsWarning(expiresAt: appExpiresAt, now: now), let appExpiresAt {

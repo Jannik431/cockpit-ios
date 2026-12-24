@@ -31,6 +31,13 @@ struct ChartSeriesTests {
         #expect(mean[days[9]] == nil)            // days 3–9 → 40, 50, 100 → only 3 values
     }
 
+    @Test func weighInGapsAreBridgedUpToMaxGap() {
+        // Weigh-ins every other day stay one line; a gap longer than maxGap still breaks it.
+        let values = Dictionary(uniqueKeysWithValues: [0, 2, 3, 6].map { (days[$0], Double($0)) })
+        #expect(ChartSeries.points(days: days, values: values, maxGap: 1).map(\.segment) == [0, 0, 0, 1])
+        #expect(ChartSeries.points(days: days, values: values, maxGap: 2).map(\.segment) == [0, 0, 0, 0])
+    }
+
     @Test func leadingGapDoesNotCreateEmptySegment() {
         let values = [days[2]: 1.0, days[3]: 2.0]
         #expect(ChartSeries.points(days: days, values: values).map(\.segment) == [0, 0])

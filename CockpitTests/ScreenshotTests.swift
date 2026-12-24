@@ -62,6 +62,24 @@ struct ScreenshotTests {
         try render(screen(view, title: "Trends", scheme: scheme), name: "trends-\(scheme == .dark ? "dark" : "light")")
     }
 
+    /// Review renders (git-ignored): summary after a training, weight trend, multi-choice symptoms.
+    @Test(.enabled(if: directory != nil))
+    func workoutReview() throws {
+        let now = Calendar.current.date(bySettingHour: 21, minute: 15, second: 0, of: .now)!
+        let summary = WorkoutSummary(sessionID: "w17-a", unit: "A", title: "Beine schwer + Zug", day: now, startedAt: now,
+                                     duration: 3120, entered: 5, total: 6, sets: 14, volumeKg: 4180,
+                                     increases: ["Trap Bar · Top-Set: 122,5 kg (+2,5)"], needsManualLoad: true)
+        try render(screen(WorkoutSummaryView(summary: summary, enterLoad: {}).content, title: "", scheme: .light), name: "workout-summary")
+
+        let weight = TrendsDashboard(days: PreviewData.days(endingAt: now, count: 120),
+                                     entries: PreviewData.entries(endingAt: now, count: 120),
+                                     today: LocalDay.logicalToday(now), metric: .constant(.weight))
+        try render(screen(weight, title: "Trends", scheme: .light), name: "workout-weight")
+
+        let symptoms = QuestionRow(question: QuestionCatalog.question("symptoms")!, answer: .constant(.list([1, 5])))
+        try render(screen(symptoms, title: "", scheme: .light), name: "workout-symptoms")
+    }
+
     /// Large title plus content, the way the tab looks without the navigation bar.
     private func screen(_ content: some View, title: String, scheme: ColorScheme) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -112,7 +130,9 @@ struct ScreenshotTests {
         let expandedIDs: Set<String> = ["w17-a-3", "w17-a-4"]
         let view = VStack(spacing: 12) {
             WorkoutHero(session: session, progress: PlanEvaluation.progress(of: session, rows: logs.values.map(\.row)),
-                        startedAt: Date.now.addingTimeInterval(-24 * 60 - 13), start: {})
+                        workout: ActiveWorkout(sessionID: session.id, unit: session.unit, title: session.title, day: now,
+                                               startedAt: Date.now.addingTimeInterval(-24 * 60 - 13)),
+                        start: {})
             ForEach(session.items.prefix(4)) { item in
                 ExerciseCard(item: item, exercise: plan.exercise(item.exercise), session: session, day: LocalDay.logicalToday(now),
                              order: 0, existing: logs[item.id], last: nil, readiness: nil,

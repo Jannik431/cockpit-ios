@@ -65,20 +65,30 @@ struct MultiChoiceButtons: View {
     @Binding var selection: Set<Int>
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
+        // Two equal columns, same font size for every option (no shrinking of long words), left-aligned.
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
             ForEach(options.indices, id: \.self) { index in
                 let selected = selection.contains(index)
                 Button {
                     if selected { selection.remove(index) } else { selection.insert(index) }
                 } label: {
-                    Label(options[index], systemImage: selected ? "checkmark" : "plus")
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .background(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                                    in: .rect(cornerRadius: 10))
+                    HStack(spacing: 8) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .font(.body)
+                            .foregroundStyle(selected ? Color.white : Color.secondary)
+                        Text(options[index])
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .background(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
+                                in: .rect(cornerRadius: 10))
+                    .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])

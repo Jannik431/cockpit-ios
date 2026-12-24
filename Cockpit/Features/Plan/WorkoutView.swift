@@ -32,6 +32,7 @@ struct WorkoutView: View {
     }
 
     private var loggable: [PlanItem] { session.items.filter { !$0.isDropped } }
+    private var current: ActiveWorkout? { tracker.workout(for: session.id) }
 
     var body: some View {
         let entries = sessionLogs
@@ -116,7 +117,7 @@ struct WorkoutView: View {
                     Button("Offen lassen, später weiter") { finish(skipping: []) }
                 }
             }
-            .task(id: tracker.active?.restEndsAt) { await waitForRestEnd() }
+            .task(id: current?.restEndsAt) { await waitForRestEnd() }
             .sensoryFeedback(.warning, trigger: restFinished)
             .onAppear {
                 UIApplication.shared.isIdleTimerDisabled = true
@@ -131,25 +132,26 @@ struct WorkoutView: View {
     private func header(entries: [String: ExerciseLog]) -> some View {
         WorkoutHero(session: session,
                     progress: PlanEvaluation.progress(of: session, rows: entries.values.map(\.row)),
-                    startedAt: tracker.active?.sessionID == session.id ? tracker.active?.startedAt : nil,
-                    start: { tracker.start(session, day: day) })
+                    workout: current,
+                    start: { tracker.start(session, day: day) },
+                    pause: { tracker.pause(session.id) })
     }
 
     @ViewBuilder
     private var restBar: some View {
-        if let active = tracker.active, active.sessionID == session.id, let end = active.restEndsAt {
+        if let active = current, active.isRunning, let end = active.restEndsAt {
             RestBar(end: end, total: active.restSeconds ?? WorkoutTracker.defaultRest, tint: session.kind.tint,
-                    extend: { tracker.extendRest(by: $0) }, skip: { tracker.skipRest() })
+                    extend: { tracker.extendRest(session.id, by: $0) }, skip: { tracker.skipRest(session.id) })
         }
     }
 
     private func waitForRestEnd() async {
-        guard let end = tracker.active?.restEndsAt else { return }
+        guard let end = current?.restEndsAt else { return }
         let seconds = end.timeIntervalSinceNow
         if seconds > 0 { try? await Task.sleep(for: .seconds(seconds)) }
         guard !Task.isCancelled else { return }
         restFinished += 1
-        tracker.restEnded(at: end)
+        tracker.restEnded(session.id, at: end)
     }
 
     // MARK: - Actions
@@ -169,7 +171,7 @@ struct WorkoutView: View {
         let rest = item.superset.flatMap { superset in
             loggable.filter { $0.superset == superset }.compactMap(\.restS).max()
         } ?? item.restS ?? WorkoutTracker.defaultRest
-        tracker.startRest(seconds: rest, next: next.map { plan.exercise($0.exercise)?.name ?? $0.exercise })
+        tracker.startRest(session.id, seconds: rest, next: next.map { plan.exercise($0.exercise)?.name ?? $0.exercise })
     }
 
     private func openItems(entries: [String: ExerciseLog]) -> [PlanItem] {
@@ -196,7 +198,7 @@ struct WorkoutView: View {
             try? context.save()
             logService.exportIfLinked(context: context)
         }
-        let finished = tracker.active?.sessionID == session.id ? tracker.finish() : nil
+        let finished = tracker.finish(session.id)
         onFinish(finished)
         dismiss()
     }
@@ -348,14 +350,7 @@ struct ExerciseCard: View {
     }
 
     private var title: String {
-        let role: String? = switch item.role {
-        case "top": "Top-Set"
-        case "backoff": "Back-off"
-        case "volume": "Volumen"
-        case "warmup": "Aufwärmen"
-        default: nil
-        }
-        return [name, role].compactMap { $0 }.joined(separator: " · ")
+        return [name, PlanFormat.roleTitle(item.role)].compactMap { $0 }.joined(separator: " · ")
     }
 
     private var subtitle: String {
@@ -684,12 +679,13 @@ extension ExerciseLog {
     }
 }
 
-/// Top of the training screen: training time (or start), progress ring.
+/// Top of the training screen: training time (running, paused or not started) and the progress ring.
 struct WorkoutHero: View {
     let session: PlanSession
     let progress: SessionProgress
-    let startedAt: Date?
+    let workout: ActiveWorkout?
     let start: () -> Void
+    var pause: () -> Void = {}
 
     var body: some View {
         let tint = session.kind.tint
@@ -703,14 +699,26 @@ struct WorkoutHero: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                if let startedAt {
-                    Text(startedAt, style: .timer)
+                if let workout, let timerStart = workout.timerStart {
+                    Text(timerStart, style: .timer)
                         .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.primary)
                         .accessibilityLabel("Trainingszeit")
-                    Text("Trainingszeit")
-                        .font(.caption)
+                    Button(action: pause) {
+                        Label("Pausieren", systemImage: "pause.fill")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(tint)
+                } else if let workout {
+                    Text(WorkoutFormat.duration(workout.elapsed()))
+                        .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
+                    Button(action: start) {
+                        Label("Fortsetzen", systemImage: "play.fill")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(tint)
                 } else {
                     Button(action: start) {
                         Label("Training starten", systemImage: "play.fill")
@@ -739,7 +747,23 @@ struct WorkoutHero: View {
         }
         .card()
     }
+}
 
+nonisolated enum WorkoutFormat {
+    /// "24:13", "1:02:03".
+    static func duration(_ seconds: TimeInterval) -> String {
+        let total = max(Int(seconds), 0)
+        let hours = total / 3600
+        let minutes = total % 3600 / 60
+        let rest = total % 60
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+
+    /// "52 min", "1 h 5 min".
+    static func minutes(_ seconds: TimeInterval) -> String {
+        let total = Int((seconds / 60).rounded())
+        return total >= 60 ? "\(total / 60) h \(total % 60) min" : "\(total) min"
+    }
 }
 
 // MARK: - Progress ring

@@ -247,6 +247,17 @@ nonisolated struct SessionProgress: Sendable, Equatable {
 }
 
 nonisolated enum PlanFormat {
+    /// "Top-Set", "Back-off", …; `nil` for items without a role.
+    static func roleTitle(_ role: String?) -> String? {
+        switch role {
+        case "top": "Top-Set"
+        case "backoff": "Back-off"
+        case "volume": "Volumen"
+        case "warmup": "Aufwärmen"
+        default: nil
+        }
+    }
+
     static func detail(_ item: PlanItem, exercise: PlanExercise?) -> String {
         let measure = exercise?.measureKind ?? .kg
         let perSide = exercise?.perSide == true

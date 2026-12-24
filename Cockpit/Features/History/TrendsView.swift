@@ -228,7 +228,8 @@ private struct TrendCard: View {
     private func chart(inRange: [(day: Date, value: Double)], line: [Date: Double], normRange: ClosedRange<Double>?,
                        median: Double?, selected: (day: Date, value: Double)?) -> some View {
         let color = metric.accent
-        let linePoints = ChartSeries.points(days: chartDays, values: line)
+        // Weigh-ins are a few days apart: bridge up to a week, so the trend line stays one line.
+        let linePoints = ChartSeries.points(days: chartDays, values: line, maxGap: metric == .weight ? 7 : 0)
         let showDaily = rangeDays <= 90
 
         return Chart {

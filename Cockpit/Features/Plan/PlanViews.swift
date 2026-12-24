@@ -280,14 +280,7 @@ struct PlanItemRow: View {
 
     private var title: String {
         let name = exercise?.name ?? item.exercise
-        let role: String? = switch item.role {
-        case "top": "Top-Set"
-        case "backoff": "Back-off"
-        case "volume": "Volumen"
-        case "warmup": "Aufwärmen"
-        default: nil
-        }
-        return [name, role].compactMap { $0 }.joined(separator: " · ")
+        return [name, PlanFormat.roleTitle(item.role)].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func loggedText(_ row: TrainingLogRow) -> String {
@@ -511,26 +504,44 @@ struct PlanWeekView: View {
     }
 }
 
-/// Banner on "Heute" while a training runs: unit, elapsed time, rest countdown; tap to go back.
+/// Banner on "Heute" for started trainings: the running one with time and rest, paused ones with their time.
 struct ActiveWorkoutCard: View {
-    let workout: ActiveWorkout
-    let resume: () -> Void
+    let workouts: [ActiveWorkout]
+    let resume: (ActiveWorkout) -> Void
 
     var body: some View {
+        VStack(spacing: 12) {
+            ForEach(workouts) { workout in
+                if workout.id != workouts.first?.id { Divider() }
+                row(workout)
+            }
+        }
+        .card()
+    }
+
+    private func row(_ workout: ActiveWorkout) -> some View {
         let tint = SessionScales.kind(forPlanUnit: workout.unit).tint
-        Button(action: resume) {
+        return Button {
+            resume(workout)
+        } label: {
             HStack(spacing: 12) {
                 UnitBadge(unit: workout.unit, large: true)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(workout.title) läuft")
+                    Text(workout.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                    HStack(spacing: 6) {
-                        Text(workout.startedAt, style: .timer)
-                            .monospacedDigit()
-                        if let end = workout.restEndsAt, end > .now {
-                            Text("· Pause")
-                            Text(timerInterval: Date.now...end, countsDown: true)
+                    HStack(spacing: 4) {
+                        if let timerStart = workout.timerStart {
+                            Text("läuft ·")
+                            Text(timerStart, style: .timer)
+                                .monospacedDigit()
+                            if let end = workout.restEndsAt, end > .now {
+                                Text("· Pause")
+                                Text(timerInterval: Date.now...end, countsDown: true)
+                                    .monospacedDigit()
+                            }
+                        } else {
+                            Text("pausiert · \(WorkoutFormat.duration(workout.elapsed()))")
                                 .monospacedDigit()
                         }
                     }
@@ -538,17 +549,16 @@ struct ActiveWorkoutCard: View {
                     .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Text("Weiter")
+                Text(workout.isRunning ? "Öffnen" : "Weiter")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 7)
-                    .background(tint, in: .capsule)
-                    .foregroundStyle(.white)
+                    .background(workout.isRunning ? AnyShapeStyle(tint) : AnyShapeStyle(tint.opacity(0.15)), in: .capsule)
+                    .foregroundStyle(workout.isRunning ? Color.white : tint)
             }
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .card()
     }
 }
 
