@@ -109,3 +109,18 @@ enum Persistence {
         }
     }
 }
+
+nonisolated extension ModelContext {
+    /// Saves and returns a message for the user if that failed, `nil` on success.
+    /// - Parameter undoOnFailure: drop the change again, for deletions and similar one-tap actions.
+    ///   Forms keep it, so a second try can save it.
+    func saveMessage(undoOnFailure: Bool = false) -> String? {
+        do {
+            try save()
+            return nil
+        } catch {
+            if undoOnFailure { rollback() }
+            return "Bitte noch einmal versuchen. \(error.localizedDescription)"
+        }
+    }
+}

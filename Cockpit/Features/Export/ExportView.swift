@@ -35,8 +35,8 @@ struct ExportView: View {
                 }
                 if let error = service.lastError {
                     Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .font(.footnote)
+                        .foregroundStyle(StatusTone.caution.text)
+                        .font(.detail)
                 }
             } header: {
                 Text("Automatischer Export")
@@ -66,13 +66,13 @@ struct ExportView: View {
                 }
                 if let restore = logService.lastRestore {
                     Label(restore, systemImage: "checkmark.circle")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 if let error = logService.lastError {
                     Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .font(.footnote)
+                        .foregroundStyle(StatusTone.caution.text)
+                        .font(.detail)
                 }
                 if let logShareURL {
                     ShareLink(item: logShareURL) {
@@ -85,12 +85,12 @@ struct ExportView: View {
                 Text("Eine Zeile pro eingetragener Übung. Die App schreibt die Datei nach jeder gespeicherten Übung neu, aber nie mit weniger Zeilen, als darin stehen. Beim Verknüpfen übernimmt sie Einträge aus der Datei, die in der App fehlen, etwa nach einer Neuinstallation.")
             }
 
-            Section("Einrichten (einmalig)") {
+            Section("Einmal einrichten") {
                 Label("Unten „Datei teilen“ → „In Dateien sichern“ → Google Drive → Ordner „Trainingsplanung“.", systemImage: "1.circle")
                 Label("Oben „Datei verknüpfen“ und genau diese Datei auswählen.", systemImage: "2.circle")
                 Label("Prüfen: In Google Drive muss sich die Datei nach „Jetzt aktualisieren“ ändern.", systemImage: "3.circle")
             }
-            .font(.subheadline)
+            .font(.bodyText)
 
             Section {
                 if let shareURL {
@@ -106,7 +106,7 @@ struct ExportView: View {
 
             Section("Vorschau") {
                 Text(preview.isEmpty ? "–" : preview)
-                    .font(.caption.monospaced())
+                    .font(.detail.monospaced())
                     .textSelection(.enabled)
             }
 
@@ -117,8 +117,8 @@ struct ExportView: View {
                 Text("krank = 1 schon bei leichten Anzeichen. kaffee = 0/1, die Uhrzeit nur bei 1.")
                 Text("einheit_n/minuten_n/rpe_n = Einheiten des Tages nach Startzeit (ab der 4. Einheit hinten angehängt). muskelkater und stress = 1–7, 1 = gering, 7 = stark. symptome/symptome_zeit = keine bei krank = 0. einschlafzeit = Einschlafen am Abend dieses Tages. hrv_messart = Zepp. fieber aus den Symptomen. kaffee_tassen = alle Koffein-Getränke.")
             }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
+            .font(.detail)
+            .foregroundStyle(Theme.textSecondary)
         }
         .navigationTitle("Export")
         .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .plainText, .text, .data]) { result in

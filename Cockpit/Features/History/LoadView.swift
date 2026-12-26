@@ -1,30 +1,5 @@
 import Charts
-import SwiftData
 import SwiftUI
-
-/// Training load (session RPE × minutes): last 7 days, history by day/week/month, knee pain alongside.
-struct LoadView: View {
-    @Query(sort: \HealthWorkout.start) private var workouts: [HealthWorkout]
-    @Query(sort: \CompletedSession.start) private var sessions: [CompletedSession]
-    @Query(sort: \QuestionnaireEntry.day) private var entries: [QuestionnaireEntry]
-
-    var body: some View {
-        let loadEntries = TrainingData.loadEntries(workouts: workouts, logs: sessions)
-        let today = LocalDay.logicalToday()
-        ScrollView {
-            LoadDashboard(
-                entries: loadEntries,
-                knee: TrainingData.kneePain(entries: entries, sessions: sessions),
-                today: today,
-                firstDay: loadEntries.map(\.day).min() ?? today
-            )
-            .padding(.horizontal)
-            .padding(.bottom, 24)
-        }
-        .background(Theme.screenBackground)
-        .navigationTitle("Belastung")
-    }
-}
 
 /// The load screen without SwiftData, so it can be rendered with synthetic data.
 struct LoadDashboard: View {
@@ -39,19 +14,28 @@ struct LoadDashboard: View {
         let lastSevenDays = LoadMetrics.buckets(entries, period: .day, endingAt: today, count: LoadMetrics.acuteDays)
         let weeks = LoadMetrics.buckets(entries, period: .week, endingAt: today, count: LoadPeriod.week.defaultCount)
 
-        VStack(spacing: Theme.spacing) {
-            LoadStatusCard(summary: summary, days: lastSevenDays)
-            LoadHistoryCard(entries: entries, today: today, period: $period)
-            KneeLoadCard(
-                days: LoadMetrics.buckets(entries, period: .day, endingAt: today, count: 14),
-                knee: knee,
-                today: today
-            )
-            if weeks.contains(where: { !$0.throwVolumes.isEmpty }) {
-                ThrowVolumeCard(weeks: weeks)
+        VStack(spacing: Theme.m) {
+            if entries.isEmpty {
+                EmptyStateCard(title: "Noch keine Belastung", text: "Erscheint nach der ersten Einheit mit RPE.")
+            } else {
+                cards(summary: summary, lastSevenDays: lastSevenDays, weeks: weeks)
             }
-            LoadFiguresCard(summary: summary)
         }
+    }
+
+    @ViewBuilder
+    private func cards(summary: LoadSummary, lastSevenDays: [LoadBucket], weeks: [LoadBucket]) -> some View {
+        LoadStatusCard(summary: summary, days: lastSevenDays)
+        LoadHistoryCard(entries: entries, today: today, period: $period)
+        KneeLoadCard(
+            days: LoadMetrics.buckets(entries, period: .day, endingAt: today, count: 14),
+            knee: knee,
+            today: today
+        )
+        if weeks.contains(where: { !$0.throwVolumes.isEmpty }) {
+            ThrowVolumeCard(weeks: weeks)
+        }
+        LoadFiguresCard(summary: summary)
     }
 }
 
@@ -70,24 +54,24 @@ private struct LoadStatusCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: "Letzte 7 Tage", systemImage: "flame.fill", tint: .accentColor, trailing: rangeText)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            CardHeader(title: "Letzte 7 Tage", trailing: rangeText,
+                       info: "Last = RPE × Minuten (AU, nach Foster). Der Vergleich mit den letzten 4 Wochen ist ein grober Hinweis und in der Sportwissenschaft umstritten.")
 
             HStack(alignment: .firstTextBaseline) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: Theme.xs) {
                     Text(MetricsFormat.load(summary.acute))
-                        .font(Theme.number(.largeTitle))
-                        .monospacedDigit()
+                        .font(.metric)
                         .contentTransition(.numericText())
                     Text("AU")
-                        .font(Theme.number(.title3, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.cardTitle)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 if let zone = summary.zone {
-                    StatusChip(text: zone.title, tint: zone.tint)
+                    StatusText(text: zone.title, tone: zone.tone)
                 } else {
-                    StatusChip(text: "Vergleich ab 28 Tagen", tint: .gray)
+                    StatusText(text: "Vergleich ab 28 Tagen", tone: .neutral)
                 }
             }
 
@@ -104,21 +88,20 @@ private struct LoadStatusCard: View {
             }
 
             if let ratio = summary.ratio {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: Theme.s) {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Verhältnis zu den letzten 4 Wochen")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
                         Spacer()
                         Text(ExplorerFormat.number(ratio, digits: 2))
-                            .font(Theme.number(.subheadline))
-                            .monospacedDigit()
+                            .font(.bodyText.weight(.semibold))
                     }
                     RatioGauge(ratio: ratio)
                     if let zone = summary.zone {
                         Text(zone.explanation)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -126,10 +109,7 @@ private struct LoadStatusCard: View {
             }
 
             if summary.unrated > 0 {
-                Label("\(summary.unrated) \(summary.unrated == 1 ? "Einheit" : "Einheiten") ohne RPE, die Last ist dadurch zu niedrig.",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.footnote)
-                    .foregroundStyle(.orange)
+                HintRow(text: "\(summary.unrated) \(summary.unrated == 1 ? "Einheit" : "Einheiten") ohne RPE, die Last ist zu niedrig.", tone: .caution)
             }
         }
         .card()
@@ -148,30 +128,29 @@ private struct KindShareBar: View {
 
     var body: some View {
         let total = max(parts.map(\.load).reduce(0, +), 1)
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.s) {
             GeometryReader { proxy in
-                HStack(spacing: 3) {
+                HStack(spacing: Theme.xs) {
                     ForEach(parts, id: \.kind) { part in
                         RoundedRectangle(cornerRadius: 4)
-                            .fill(part.kind.tint.gradient)
-                            .frame(width: max(6, (proxy.size.width - CGFloat(parts.count - 1) * 3) * CGFloat(part.load) / CGFloat(total)))
+                            .fill(part.kind.series)
+                            .frame(width: max(6, (proxy.size.width - CGFloat(parts.count - 1) * Theme.xs) * CGFloat(part.load) / CGFloat(total)))
                     }
                 }
             }
             .frame(height: 10)
 
-            HStack(spacing: 14) {
+            HStack(spacing: Theme.m) {
                 ForEach(parts, id: \.kind) { part in
-                    HStack(spacing: 5) {
+                    HStack(spacing: Theme.xs) {
                         Circle()
-                            .fill(part.kind.tint)
+                            .fill(part.kind.series)
                             .frame(width: 8, height: 8)
                         Text(part.kind.title)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Theme.textSecondary)
                         Text(MetricsFormat.load(part.load))
-                            .monospacedDigit()
                     }
-                    .font(.caption)
+                    .font(.detail)
                 }
             }
         }
@@ -192,25 +171,24 @@ private struct RatioGauge: View {
     ]
 
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Theme.xs) {
             GeometryReader { proxy in
                 let width = proxy.size.width
                 let x = width * min(max(ratio, 0), Self.maximum) / Self.maximum
                 ZStack(alignment: .leading) {
-                    HStack(spacing: 2) {
+                    HStack(spacing: Theme.xs) {
                         ForEach(Self.zones, id: \.range.lowerBound) { item in
                             Capsule()
-                                .fill(item.zone.tint.opacity(LoadZone(ratio: ratio) == item.zone ? 0.9 : 0.3))
-                                .frame(width: max(0, width * (item.range.upperBound - item.range.lowerBound) / Self.maximum - 2))
+                                .fill(LoadZone(ratio: ratio) == item.zone ? item.zone.tone.mark : Theme.track)
+                                .frame(width: max(0, width * (item.range.upperBound - item.range.lowerBound) / Self.maximum - 3))
                         }
                     }
                     .frame(height: 8)
 
                     Circle()
-                        .fill(.white)
+                        .fill(Theme.cardBackground)
                         .frame(width: 18, height: 18)
-                        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                        .overlay(Circle().fill(LoadZone(ratio: ratio).tint).frame(width: 8, height: 8))
+                        .overlay(Circle().strokeBorder(LoadZone(ratio: ratio).tone.mark, lineWidth: 4))
                         .offset(x: x - 9)
                 }
                 .frame(height: 18)
@@ -220,14 +198,13 @@ private struct RatioGauge: View {
             GeometryReader { proxy in
                 ForEach([LoadZone.lowerBound, LoadZone.upperBound, LoadZone.highBound], id: \.self) { mark in
                     Text(ExplorerFormat.number(mark, digits: 1))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                         .fixedSize()
-                        .position(x: proxy.size.width * mark / Self.maximum, y: 6)
+                        .position(x: proxy.size.width * mark / Self.maximum, y: 9)
                 }
             }
-            .frame(height: 12)
+            .frame(height: 18)
         }
         .accessibilityElement()
         .accessibilityLabel("Verhältnis \(ExplorerFormat.number(ratio, digits: 2)), \(LoadZone(ratio: ratio).title)")
@@ -255,8 +232,8 @@ private struct LoadHistoryCard: View {
         let selected = buckets.first { id(of: $0) == selectedID }
         let kinds = SessionKind.allCases.filter { kind in buckets.contains { ($0.byKind[kind] ?? 0) > 0 } }
 
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: "Verlauf", systemImage: "chart.bar.fill", tint: .accentColor)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            CardHeader(title: "Verlauf", trailing: "Blass: läuft noch")
 
             SegmentedTabs(options: Self.options, selection: $period)
 
@@ -279,15 +256,10 @@ private struct LoadHistoryCard: View {
                 if let average, average > 0 {
                     RuleMark(y: .value("Durchschnitt", average))
                         .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        .foregroundStyle(.secondary)
-                        .annotation(position: .top, alignment: .leading, spacing: 2) {
-                            Text("Ø \(MetricsFormat.load(Int(average.rounded())))")
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .chartForegroundStyleScale(domain: SessionKind.allCases.map(\.title), range: SessionKind.allCases.map(\.tint))
+            .chartForegroundStyleScale(domain: SessionKind.allCases.map(\.title), range: SessionKind.allCases.map(\.series))
             .chartLegend(.hidden)
             .chartXSelection(value: $selectedID)
             .chartXAxis {
@@ -295,7 +267,7 @@ private struct LoadHistoryCard: View {
                     if let id = value.as(String.self), let bucket = buckets.first(where: { self.id(of: $0) == id }) {
                         AxisValueLabel(centered: true) {
                             Text(axisLabel(bucket))
-                                .font(.caption2)
+                                .font(.detail)
                         }
                     }
                 }
@@ -311,13 +283,7 @@ private struct LoadHistoryCard: View {
             }
             .frame(height: 200)
 
-            HStack {
-                DotLegend(items: kinds.map { ($0.title, $0.tint) })
-                Spacer()
-                Text("Blasse Säule: läuft noch")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
+            DotLegend(items: kinds.map { ($0.title, $0.series) })
         }
         .card()
         .onChange(of: period) { selectedID = nil }
@@ -326,22 +292,21 @@ private struct LoadHistoryCard: View {
     @ViewBuilder
     private func headline(selected: LoadBucket?, current: LoadBucket?, average: Double?) -> some View {
         if let bucket = selected ?? current {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.xs) {
                 Text(selected == nil ? currentTitle : title(of: bucket))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
+                HStack(alignment: .firstTextBaseline, spacing: Theme.xs) {
                     Text(MetricsFormat.load(bucket.total))
-                        .font(Theme.number(.title))
-                        .monospacedDigit()
+                        .font(.metric)
                         .contentTransition(.numericText())
                     Text("AU")
-                        .font(Theme.number(.subheadline, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.bodyText.weight(.semibold))
+                        .foregroundStyle(Theme.textSecondary)
                     Spacer()
                     Text(details(of: bucket, average: selected == nil ? average : nil))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                         .multilineTextAlignment(.trailing)
                 }
             }
@@ -364,7 +329,7 @@ private struct LoadHistoryCard: View {
         if let average, average > 0 {
             text += "\nØ \(MetricsFormat.load(Int(average.rounded()))) AU pro \(period == .day ? "Tag" : period == .week ? "Woche" : "Monat")"
         }
-        return text
+        return text.unitsKeptTogether
     }
 
     private func id(of bucket: LoadBucket) -> String {
@@ -410,12 +375,12 @@ enum WeekdayLabel {
 }
 
 enum KneeScale {
-    /// 0–2 little, 3–4 noticeable, from 5 strong.
-    static func tint(for value: Int) -> Color {
+    /// 0–2 little, 3–5 noticeable, above 5 the same limit as the red knee light.
+    static func tone(for value: Int) -> StatusTone {
         switch value {
-        case ...2: .green
-        case 3...4: .yellow
-        default: .orange
+        case ...2: .good
+        case 3...5: .caution
+        default: .critical
         }
     }
 }
@@ -430,8 +395,9 @@ private struct KneeLoadCard: View {
         let maxLoad = max(days.map(\.total).max() ?? 0, 1)
         let values = days.compactMap { knee[$0.start]?.highest }
 
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: "Knie & Belastung", systemImage: "figure.walk", tint: .purple, trailing: "14 Tage")
+        VStack(alignment: .leading, spacing: Theme.m) {
+            CardHeader(title: "Knie und Belastung", trailing: "14 Tage",
+                       info: "Säule: Tageslast. Zahl: höchster Knieschmerz des Tages von 0 bis 10, morgens oder im Training. – heißt nicht erfasst.")
 
             if !values.isEmpty {
                 HStack(alignment: .top) {
@@ -441,14 +407,14 @@ private struct KneeLoadCard: View {
                 }
             }
 
-            HStack(alignment: .bottom, spacing: 2) {
+            HStack(alignment: .bottom, spacing: Theme.xs) {
                 ForEach(days) { day in
                     let isToday = day.start == today
-                    VStack(spacing: 6) {
+                    VStack(spacing: Theme.s) {
                         VStack {
                             Spacer(minLength: 0)
                             RoundedRectangle(cornerRadius: 3)
-                                .fill(day.total > 0 ? Color.accentColor.opacity(0.7) : Color.primary.opacity(0.08))
+                                .fill(day.total > 0 ? Theme.primary : Theme.track)
                                 .frame(height: max(3, 54 * CGFloat(day.total) / CGFloat(maxLoad)))
                         }
                         .frame(height: 54)
@@ -456,17 +422,12 @@ private struct KneeLoadCard: View {
                         kneeBadge(knee[day.start]?.highest)
 
                         Text(WeekdayLabel.short(day.start))
-                            .font(.caption2.weight(isToday ? .bold : .regular))
-                            .foregroundStyle(isToday ? .primary : .secondary)
+                            .font(.detail.weight(isToday ? .bold : .regular))
+                            .foregroundStyle(isToday ? Theme.text : Theme.textSecondary)
                     }
                     .frame(maxWidth: .infinity)
                 }
             }
-
-            Text("Säule: Tageslast · Zahl: höchster Knieschmerz des Tages (0–10), morgens oder im Training. – = nicht erfasst.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .card()
     }
@@ -475,16 +436,14 @@ private struct KneeLoadCard: View {
     private func kneeBadge(_ value: Int?) -> some View {
         if let value {
             Text("\(value)")
-                .font(.caption2.weight(.bold))
-                .monospacedDigit()
-                .foregroundStyle(KneeScale.tint(for: value) == .yellow ? Color.primary : KneeScale.tint(for: value))
-                .frame(width: 20, height: 20)
-                .background(KneeScale.tint(for: value).opacity(0.22), in: .circle)
+                .font(.detail.weight(.bold))
+                .foregroundStyle(KneeScale.tone(for: value).text)
+                .frame(height: 20)
         } else {
             Text(MetricsFormat.missing)
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .frame(width: 20, height: 20)
+                .font(.detail)
+                .foregroundStyle(Theme.textSecondary)
+                .frame(height: 20)
         }
     }
 }
@@ -494,11 +453,11 @@ private struct KneeLoadCard: View {
 private struct ThrowVolumeCard: View {
     let weeks: [LoadBucket]
 
-    private static let colors: [Color] = [.cyan.opacity(0.35), .cyan.opacity(0.7), .yellow, .orange]
+    private static let colors: [Color] = [0.25, 0.45, 0.7, 1].map { Theme.primary.opacity($0) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: "Wurfvolumen", systemImage: "figure.handball", tint: .cyan, trailing: "Einheiten pro Woche")
+        VStack(alignment: .leading, spacing: Theme.m) {
+            CardHeader(title: "Wurfvolumen", trailing: "Einheiten pro Woche")
 
             Chart {
                 ForEach(weeks) { week in
@@ -512,7 +471,7 @@ private struct ThrowVolumeCard: View {
             .chartForegroundStyleScale(domain: SessionScales.throwVolumes, range: Self.colors)
             .chartLegend(.hidden)
             .chartXAxis {
-                AxisMarks { _ in AxisValueLabel(centered: true).font(.caption2) }
+                AxisMarks { _ in AxisValueLabel(centered: true).font(.detail) }
             }
             .chartYAxis {
                 AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in
@@ -539,43 +498,37 @@ private struct LoadFiguresCard: View {
     let summary: LoadSummary
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: "Weitere Kennzahlen", systemImage: "function", tint: .secondary, trailing: "letzte 7 Tage")
+        VStack(alignment: .leading, spacing: Theme.m) {
+            CardHeader(title: "Weitere Kennzahlen", trailing: "Letzte 7 Tage")
 
             figure(
                 title: "Monotonie",
                 value: summary.monotony.map { ExplorerFormat.number($0, digits: 2) } ?? MetricsFormat.missing,
-                text: "Wie gleichförmig die Tage waren. Über 2 heißt: kaum Wechsel zwischen harten und leichten Tagen."
+                text: "Über 2: kaum Wechsel zwischen harten und leichten Tagen."
             )
             Divider()
             figure(
                 title: "Strain",
                 value: summary.strain.map { MetricsFormat.load(Int($0.rounded())) } ?? MetricsFormat.missing,
-                text: "Wochenlast × Monotonie. Steigt, wenn viel und zugleich gleichförmig trainiert wird."
+                text: "Wochenlast × Monotonie."
             )
-
-            Text("Last = Session-RPE × Minuten in AU (Foster). Das Verhältnis zu den letzten 4 Wochen ist in der Sportwissenschaft umstritten und nur ein grober Hinweis.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .card()
     }
 
     private func figure(title: String, value: String, text: String) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+        HStack(alignment: .top, spacing: Theme.m) {
+            VStack(alignment: .leading, spacing: Theme.xs) {
                 Text(title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.bodyText.weight(.medium))
                 Text(text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Text(value)
-                .font(Theme.number(.title3))
-                .monospacedDigit()
+                .font(.cardTitle)
         }
     }
 }

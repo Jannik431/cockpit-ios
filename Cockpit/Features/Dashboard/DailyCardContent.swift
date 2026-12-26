@@ -25,7 +25,8 @@ struct DailyCardContent: View {
     let lastSync: Date?
     var requestAccess: () -> Void = {}
     var retry: () -> Void = {}
-    var showMethod: () -> Void = {}
+    /// Details of one value (chart of the last days, sleep stages).
+    var openMetric: (BaselineMetric) -> Void = { _ in }
     var openCheckIn: (CheckInPhase) -> Void = { _ in }
     var openSession: (SessionDraft) -> Void = { _ in }
     var changeDay: (Int) -> Void = { _ in }
@@ -34,10 +35,11 @@ struct DailyCardContent: View {
     var hideSession: (TrainingRow) -> Void = { _ in }
     var deleteLog: (CompletedSession) -> Void = { _ in }
     var openLink: (DashboardLink) -> Void = { _ in }
-    var openPlanWeek: () -> Void = {}
-    /// `nil` hides "Training starten".
-    var openWorkout: ((PlanSession) -> Void)?
-    var resumeWorkout: (ActiveWorkout) -> Void = { _ in }
+    /// Leads to the training tab (plan, week, loading a plan).
+    var openTraining: () -> Void = {}
+    /// Enters a planned training for the shown past day.
+    var logPastSession: (PlanSession) -> Void = { _ in }
+    @AppStorage(HRVTile.Source.storageKey) private var hrvSource: HRVTile.Source = .zepp
 
     private var today: Date { LocalDay.logicalToday(now) }
     private var shownDay: Date { day ?? today }
@@ -82,74 +84,92 @@ struct DailyCardContent: View {
                                         shoulder: readiness.shoulderLight, loadRatio: ratio)
     }
 
-    private var zeppModel: MetricTileModel {
-        MetricTileModel.make(.zeppRMSSD, on: shownDay, values: TrendMetric.zeppHRV.values(days: [], entries: entries))
+    /// Finished sessions of the plan week.
+    private var doneSessions: Set<String> {
+        plan?.week(containing: shownDay).map {
+            PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions), rows: exerciseRows)
+        } ?? []
+    }
+
+    /// What is due now, for the fixed button at the bottom. Past days have none.
+    var action: DayAction? {
+        guard isToday else { return nil }
+        let training = trainings.first(where: \.isRunning) ?? trainings.first
+        let done = doneSessions
+        let session = plan?.sessions(on: shownDay).first { !$0.items.isEmpty && !done.contains($0.id) }
+        let answered = Set(entries.filter { $0.day == shownDay }.map(\.phase))
+        let load = pendingRPE
+        let next = DayActionKind.next(
+            hour: now.timeIntervalSince(shownDay) / 3600,
+            hasOpenTraining: training != nil,
+            morningAnswered: answered.contains(CheckInPhase.morning.rawValue),
+            hasPendingLoad: load != nil,
+            hasOpenSession: session != nil,
+            eveningAnswered: answered.contains(CheckInPhase.evening.rawValue)
+        )
+        switch next {
+        case .resumeTraining: return training.map(DayAction.resume)
+        case .morningCheck: return .checkIn(.morning)
+        case .enterLoad:
+            return load.map { .load(SessionDraft(day: shownDay, suggested: $0.suggested, existing: $0.log)) }
+        case .startTraining:
+            return session.map { .start($0, isStarted: PlanEvaluation.progress(of: $0, rows: exerciseRows).isStarted) }
+        case .eveningCheck: return .checkIn(.evening)
+        case nil: return nil
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.spacing) {
+        VStack(alignment: .leading, spacing: Theme.m) {
             DaySwitcher(day: shownDay, today: today, syncState: syncState, lastSync: lastSync,
                         changeDay: changeDay, goToToday: goToToday)
 
             switch syncState {
             case .needsAuthorization:
-                AccessCard(requestAccess: requestAccess)
+                EmptyStateCard(title: "Apple Health verbinden",
+                               text: "Cockpit liest Schlaf, HRV, Ruhepuls und Workouts. Es schreibt nichts, die Daten bleiben auf dem iPhone.",
+                               actionTitle: "Zugriff erlauben", action: requestAccess)
             case .unavailable:
-                InfoCard(systemImage: "heart.slash", text: "Apple Health ist auf diesem Gerät nicht verfügbar.")
+                EmptyStateCard(title: "Kein Apple Health", text: "Auf diesem Gerät gibt es keine Health-Daten.")
             case .failed(let message):
-                ErrorCard(message: message, retry: retry)
+                EmptyStateCard(title: "Apple Health nicht lesbar", text: message, actionTitle: "Erneut versuchen", action: retry)
             case .idle, .importing:
                 EmptyView()
-            }
-
-            if isToday, !trainings.isEmpty {
-                ActiveWorkoutCard(workouts: trainings, resume: resumeWorkout)
             }
 
             if isToday, AppExpiry.needsWarning(expiresAt: appExpiresAt, now: now), let appExpiresAt {
                 ExpiryCard(expiresAt: appExpiresAt)
             }
 
-            if let pending = pendingRPE, let suggested = pending.suggested {
-                RPEPromptCard(row: pending) {
-                    openSession(SessionDraft(day: shownDay, suggested: suggested, existing: pending.log))
+            DayFormCard(form: dayForm)
+
+            if let plan {
+                PlanTodayCard(
+                    plan: plan,
+                    day: shownDay,
+                    readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
+                    done: doneSessions,
+                    rows: exerciseRows,
+                    open: openTraining
+                )
+                if !isToday {
+                    ForEach(plan.sessions(on: shownDay).filter { !$0.items.isEmpty }) { session in
+                        Button("\(session.title) \(doneSessions.contains(session.id) ? "bearbeiten" : "nachtragen")") { logPastSession(session) }
+                            .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+                    }
                 }
+            } else {
+                EmptyStateCard(title: "Kein Trainingsplan", text: "Mit einem Plan siehst du hier, was heute dran ist.",
+                               actionTitle: "Plan laden", action: openTraining)
             }
 
             CheckInCard(now: now, day: shownDay, entries: entries.filter { $0.day == shownDay },
                         open: openCheckIn, answerMidday: answerMidday)
 
-            if let dayForm {
-                DayFormCard(form: dayForm)
-            }
+            ValuesCard(rows: valueRows)
+                .redacted(reason: syncState == .importing && days.isEmpty ? .placeholder : [])
 
-            if let plan {
-                PlanCard(
-                    plan: plan,
-                    day: shownDay,
-                    isToday: isToday,
-                    readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
-                    done: plan.week(containing: shownDay).map {
-                        PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions), rows: exerciseRows)
-                    } ?? [],
-                    rows: exerciseRows,
-                    openWeek: openPlanWeek,
-                    openLog: shownDay <= today ? openWorkout : nil
-                )
-            }
-
-            ForEach(MetricTileModel.tiles(on: shownDay, from: days)) { model in
-                switch model.metric {
-                case .sleep:
-                    SleepTile(assessment: model.assessment, night: dayMetrics)
-                case .hrv:
-                    HRVTile(apple: model, zepp: zeppModel, appleDetail: hrvDetail)
-                default:
-                    MetricTile(model: model)
-                }
-            }
-
-            TrainingCard(title: isToday ? "Training heute" : "Training", rows: rows, now: now) { row in
+            TrainingCard(rows: rows, now: now) { row in
                 openSession(SessionDraft(day: shownDay, suggested: row.suggested, existing: row.log))
             } addManual: {
                 openSession(SessionDraft(day: shownDay))
@@ -158,32 +178,52 @@ struct DailyCardContent: View {
             } delete: { log in
                 deleteLog(log)
             }
-
-            HistoryCard(
-                load: LoadMetrics.summary(TrainingData.loadEntries(workouts: workouts, logs: sessions), today: shownDay,
-                                          firstDay: firstTrainingDay),
-                weight: TrainingData.weightPoints(from: entries).filter { $0.day <= shownDay },
-                open: openLink
-            )
-
-            Button(action: showMethod) {
-                Label("Wie wird die Norm berechnet?", systemImage: "info.circle")
-                    .font(.footnote)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
         }
+    }
+
+    // MARK: Values
+
+    private var valueRows: [ValueRow] {
+        let zepp = BaselineCalculator.assess(.zeppRMSSD, on: shownDay, values: TrendMetric.zeppHRV.values(days: [], entries: entries))
+        let assessments = DailyMetrics.assessments(on: shownDay, from: days).map { $0.metric == .hrv && hrvSource == .zepp ? zepp : $0 }
+        var result = assessments.map { assessment in
+            ValueRow(assessment: assessment) { openMetric(assessment.metric) }
+        }
+        let weight = TrainingData.weightPoints(from: entries).filter { $0.day <= shownDay }
+        result.append(ValueRow(title: "Gewicht", value: weight.last.map { "\(ExplorerFormat.number($0.kg)) kg" },
+                               note: weightNote(weight)) { openLink(.trends(.weight)) })
+        let load = LoadMetrics.summary(TrainingData.loadEntries(workouts: workouts, logs: sessions), today: shownDay,
+                                       firstDay: firstTrainingDay)
+        result.append(ValueRow(title: "Last 7 Tage", value: MetricsFormat.load(load.acute),
+                               note: load.unrated > 0 ? "\(load.unrated) ohne RPE" : load.zone?.title ?? "Vergleich ab 28 Tagen",
+                               tone: load.unrated > 0 ? .caution : load.zone?.tone ?? .neutral) { openLink(.load) })
+        return result
+    }
+
+    private func weightNote(_ points: [WeightPoint]) -> String {
+        guard let change = WeightTrend.weeklyChange(points) else { return points.isEmpty ? "Noch keine Wiegung" : "Trend im Aufbau" }
+        return "\(change < 0 ? "−" : "+")\(ExplorerFormat.number(abs(change), digits: 1)) kg pro Woche"
     }
 
     private var firstTrainingDay: Date {
         (sessions.map(\.day) + workouts.map(\.day)).min() ?? shownDay
     }
+}
 
-    private var hrvDetail: String? {
-        guard let count = dayMetrics?.hrvSamples.count, count > 0 else { return nil }
-        return "SDNN aus Apple Health, Mittel aus \(count) \(count == 1 ? "Wert" : "Werten") der Nacht"
+/// The main action with what it needs to run.
+enum DayAction {
+    case resume(ActiveWorkout)
+    case checkIn(CheckInPhase)
+    case load(SessionDraft)
+    case start(PlanSession, isStarted: Bool)
+
+    var title: String {
+        switch self {
+        case .resume: "Training fortsetzen"
+        case .checkIn(let phase): "\(phase.title) ausfüllen"
+        case .load: "Belastung eintragen"
+        case .start(_, let isStarted): isStarted ? "Training fortsetzen" : "Training starten"
+        }
     }
 }
 
@@ -206,91 +246,59 @@ private struct DaySwitcher: View {
     }
 
     var body: some View {
-        HStack(spacing: 4) {
-            Button { changeDay(-1) } label: {
-                Image(systemName: "chevron.left")
-                    .frame(width: 36, height: 36)
-            }
-            .accessibilityLabel("Vorheriger Tag")
-
-            VStack(alignment: .leading, spacing: 0) {
-                if let relative {
-                    Text(relative)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+        VStack(spacing: 0) {
+            HStack(spacing: Theme.xs) {
+                arrow("chevron.left", label: "Vorheriger Tag") { changeDay(-1) }
+                VStack(spacing: 0) {
+                    Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ExplorerFormat.locale)))
+                        .font(.bodyText.weight(.semibold))
+                        .foregroundStyle(Theme.text)
+                    SyncIndicator(state: syncState, lastSync: day == today ? lastSync : nil, relative: relative)
                 }
-                Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ExplorerFormat.locale)))
-                    .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .accessibilityElement(children: .combine)
+                arrow("chevron.right", label: "Nächster Tag") { changeDay(1) }
+                    .disabled(day >= today)
+                    .opacity(day >= today ? 0.35 : 1)
             }
-
-            Button { changeDay(1) } label: {
-                Image(systemName: "chevron.right")
-                    .frame(width: 36, height: 36)
-            }
-            .disabled(day >= today)
-            .accessibilityLabel("Nächster Tag")
-
-            Spacer()
-
             if day < today {
-                Button("Heute", action: goToToday)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.bordered)
-            } else {
-                SyncIndicator(state: syncState, lastSync: lastSync)
+                Button("Zurück zu heute", action: goToToday)
+                    .buttonStyle(.secondaryAction)
+                    .padding(.top, Theme.s)
             }
         }
-        .font(.body.weight(.semibold))
+        // The arrows line up with the card edges.
+        .padding(.horizontal, -Theme.m)
+    }
+
+    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.cardTitle)
+                .foregroundStyle(Theme.primary)
+                .frame(width: Theme.touch, height: Theme.touch)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
     }
 }
 
 private struct SyncIndicator: View {
     let state: HealthSync.State
     let lastSync: Date?
+    let relative: String?
 
     var body: some View {
-        Group {
-            if state == .importing {
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.mini)
-                    Text("Aktualisiere …")
-                }
-            } else if let lastSync {
-                Label(lastSync.formatted(date: .omitted, time: .shortened), systemImage: "arrow.triangle.2.circlepath")
-            }
-        }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        Text(text)
+            .font(.detail)
+            .foregroundStyle(Theme.textSecondary)
     }
-}
 
-private struct RPEPromptCard: View {
-    let row: TrainingRow
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: row.kind.systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 36, height: 36)
-                    .background(Color.accentColor, in: .circle)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Wie anstrengend war \(row.kind.title)?")
-                        .font(.body.weight(.semibold))
-                    Text("\(MetricsFormat.timeRange(row.start, row.end)) · Session-RPE eintragen")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.tertiary)
-            }
-            .card()
-        }
-        .buttonStyle(.plain)
+    private var text: String {
+        if state == .importing { return "Wird aktualisiert …" }
+        let sync = lastSync.map { "Stand \($0.formatted(date: .omitted, time: .shortened))" }
+        return [relative, sync].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -303,14 +311,13 @@ private struct CheckInCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            row(.morning, systemImage: "sun.max.fill", tint: .orange)
+            row(.morning)
             Divider()
-                .padding(.leading, 48)
             middayRow
             Divider()
-                .padding(.leading, 48)
-            row(.evening, systemImage: "moon.stars.fill", tint: .indigo)
+            row(.evening)
         }
+        .padding(.vertical, -Theme.s)
         .card()
     }
 
@@ -327,80 +334,72 @@ private struct CheckInCard: View {
     private var middayRow: some View {
         let value = entries.first { $0.phase == CheckInPhase.midday.rawValue }?.answers["energy_midday"]?.intValue
         let available = isAvailable(.midday)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: "sun.haze.fill")
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(available ? Color.yellow : .secondary)
-                    .frame(width: 36, height: 36)
-                    .background((available ? Color.yellow : .secondary).opacity(0.16), in: .circle)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Energie am Mittag")
-                        .font(.body.weight(.medium))
-                    Text(available ? "1 = sehr müde, 5 = hellwach" : "Ab \(CheckInPhase.middayStartHour) Uhr")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+        return VStack(alignment: .leading, spacing: Theme.xs) {
+            HStack {
+                Text("Energie am Mittag")
+                    .font(.bodyText)
+                    .foregroundStyle(Theme.text)
+                Spacer(minLength: Theme.s)
                 if value != nil {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.title3)
+                    StatusText(text: "Erledigt", tone: .good)
+                } else {
+                    Text(available ? "1 müde, 5 wach" : "Ab \(CheckInPhase.middayStartHour) Uhr")
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
+            .frame(minHeight: available ? 28 : Theme.touch)
             if available {
                 OptionButtons(options: (1...5).map(String.init), selection: Binding(
                     get: { value.map { $0 - 1 } },
                     set: { answerMidday($0.map { $0 + 1 }) }
-                ), compact: true)
-                .padding(.leading, 48)
+                ))
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, available ? Theme.s : 0)
     }
 
-    private func row(_ phase: CheckInPhase, systemImage: String, tint: Color) -> some View {
+    private func row(_ phase: CheckInPhase) -> some View {
         let entry = entries.first { $0.phase == phase.rawValue }
         let available = isAvailable(phase)
+        let detail = status(entry: entry, phase: phase)
 
         return Button {
             open(phase)
         } label: {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(available ? tint : .secondary)
-                    .frame(width: 36, height: 36)
-                    .background((available ? tint : .secondary).opacity(0.14), in: .circle)
-                VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Theme.s) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(phase.title)
-                        .font(.body.weight(.medium))
-                    Text(status(entry: entry, phase: phase, available: available))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .font(.bodyText)
+                        .foregroundStyle(Theme.text)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                    }
                 }
-                Spacer()
+                Spacer(minLength: Theme.s)
                 if entry?.isComplete == true {
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .font(.title3)
+                    StatusText(text: "Erledigt", tone: .good)
                 } else if available {
                     Text(entry == nil ? "Ausfüllen" : "Fortsetzen")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.accentColor)
+                        .font(.bodyText.weight(.semibold))
+                        .foregroundStyle(Theme.primary)
+                } else {
+                    Text("Ab \(CheckInPhase.eveningStartHour) Uhr")
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .padding(.vertical, 6)
+            .frame(minHeight: 52)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
     }
 
-    private func status(entry: QuestionnaireEntry?, phase: CheckInPhase, available: Bool) -> String {
-        guard let entry else {
-            return available ? "Etwa 30 Sekunden" : "Ab \(CheckInPhase.eveningStartHour) Uhr"
-        }
+    private func status(entry: QuestionnaireEntry?, phase: CheckInPhase) -> String {
+        guard let entry else { return "" }
         let answers = entry.answers
         let missing = QuestionCatalog.missing(answers, phase: phase).count
         let summary = Self.summary(answers, phase: phase)
@@ -433,145 +432,171 @@ private struct CheckInCard: View {
     }
 }
 
-private struct AccessCard: View {
-    let requestAccess: () -> Void
+/// One value of the day: name, value, difference to the norm. Tapping shows more.
+struct ValueRow: Identifiable {
+    let title: String
+    let value: String?
+    let note: String
+    let tone: StatusTone
+    let open: () -> Void
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Zugriff auf Apple Health", systemImage: "heart.text.square")
-                .font(.headline)
-            Text("Cockpit liest Schlaf, HRV, Ruhepuls und Workouts. Es wird nichts geschrieben, die Daten bleiben auf diesem iPhone.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button("Zugriff erlauben", action: requestAccess)
-                .buttonStyle(.borderedProminent)
+    var id: String { title }
+
+    init(title: String, value: String?, note: String, tone: StatusTone = .neutral, open: @escaping () -> Void) {
+        self.title = title
+        self.value = value
+        self.note = note
+        self.tone = tone
+        self.open = open
+    }
+
+    init(assessment: MetricAssessment, open: @escaping () -> Void) {
+        let note: String
+        var tone = StatusTone.neutral
+        switch assessment.status {
+        case .available(let deviation):
+            note = "\(MetricsFormat.difference(deviation.difference, for: assessment.metric)) · \(deviation.band.shortTitle)"
+            if let impact = assessment.impact, impact.tone != .good { tone = impact.tone }
+        case .missingValue: note = "Noch kein Wert"
+        case .insufficientData: note = "Norm im Aufbau"
         }
-        .card()
+        self.init(title: assessment.metric.shortTitle, value: assessment.value.map { MetricsFormat.value($0, for: assessment.metric) },
+                  note: note, tone: tone, open: open)
     }
 }
 
-private struct ErrorCard: View {
-    let message: String
-    let retry: () -> Void
+private struct ValuesCard: View {
+    let rows: [ValueRow]
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Apple Health konnte nicht gelesen werden")
-                    .font(.subheadline.weight(.semibold))
-                Text(message)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Erneut versuchen", action: retry)
-                    .font(.subheadline)
+        VStack(spacing: 0) {
+            ForEach(rows) { row in
+                if row.id != rows.first?.id { Divider() }
+                Button(action: row.open) {
+                    HStack(spacing: Theme.s) {
+                        Text(row.title)
+                            .font(.bodyText)
+                            .foregroundStyle(Theme.text)
+                        Spacer(minLength: Theme.s)
+                        VStack(alignment: .trailing, spacing: 0) {
+                            Text(row.value ?? MetricsFormat.missing)
+                                .font(.bodyText.weight(.semibold))
+                                .foregroundStyle(Theme.text)
+                            Text(row.note)
+                                .font(.detail)
+                                .foregroundStyle(row.tone.text)
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.detail.weight(.semibold))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    .frame(minHeight: 52)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
             }
         }
+        .padding(.vertical, -Theme.s)
         .card()
     }
 }
 
-private struct InfoCard: View {
-    let systemImage: String
-    let text: String
-
-    var body: some View {
-        Label(text, systemImage: systemImage)
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .card()
-    }
-}
-
+/// Recorded sessions of the day with their RPE; more actions in a visible menu.
 private struct TrainingCard: View {
-    let title: String
     let rows: [TrainingRow]
     let now: Date
     let open: (TrainingRow) -> Void
     let addManual: () -> Void
     let hide: (TrainingRow) -> Void
     let delete: (CompletedSession) -> Void
+    @Environment(\.isRenderedOffscreen) private var isRenderedOffscreen
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(title, systemImage: "figure.run")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.green)
+        VStack(alignment: .leading, spacing: Theme.s) {
+            CardHeader(title: "Einheiten")
 
             if rows.isEmpty {
-                Text("Kein Workout in Apple Health.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text("Noch keine Einheit an diesem Tag.")
+                    .font(.bodyText)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             ForEach(rows) { row in
-                Button { open(row) } label: { rowView(row) }
-                    .buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Bearbeiten", systemImage: "pencil") { open(row) }
-                        if row.suggested != nil {
-                            Button("Workout ausblenden", systemImage: "eye.slash", role: .destructive) { hide(row) }
-                        }
-                        if let log = row.log {
-                            Button(row.suggested == nil ? "Einheit löschen" : "RPE-Eintrag löschen",
-                                   systemImage: "trash", role: .destructive) { delete(log) }
-                        }
-                    }
+                HStack(spacing: 0) {
+                    Button { open(row) } label: { rowView(row) }
+                        .buttonStyle(.plain)
+                    actions(row)
+                }
+                Divider()
             }
 
-            HStack {
-                Button(action: addManual) {
-                    Label("Einheit ohne Uhr erfassen", systemImage: "plus")
-                        .font(.subheadline)
-                }
-                Spacer()
-                if !rows.isEmpty {
-                    Text("Lang drücken: mehr")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(.top, 2)
+            Button("Einheit ohne Uhr", systemImage: "plus", action: addManual)
+                .buttonStyle(.secondaryAction)
+                .padding(.top, Theme.xs)
         }
         .card()
     }
 
+    private var moreIcon: some View {
+        Image(systemName: "ellipsis")
+            .font(.cardTitle)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: Theme.touch, height: Theme.touch)
+            .contentShape(.rect)
+            .padding(.trailing, -Theme.m)
+    }
+
+    @ViewBuilder
+    private func actions(_ row: TrainingRow) -> some View {
+        if isRenderedOffscreen {
+            moreIcon
+        } else {
+            Menu {
+                Button("Bearbeiten", systemImage: "pencil") { open(row) }
+                if row.suggested != nil {
+                    Button("Workout ausblenden", systemImage: "eye.slash", role: .destructive) { hide(row) }
+                }
+                if let log = row.log {
+                    Button(row.suggested == nil ? "Einheit löschen" : "RPE-Eintrag löschen",
+                           systemImage: "trash", role: .destructive) { delete(log) }
+                }
+            } label: {
+                moreIcon
+            }
+            .accessibilityLabel("Weitere Aktionen")
+        }
+    }
+
     private func rowView(_ row: TrainingRow) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: row.kind.systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.green)
-                .frame(width: 36, height: 36)
-                .background(Color.green.opacity(0.14), in: .circle)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: Theme.s) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(title(row))
-                    .font(.body.weight(.medium))
+                    .font(.bodyText)
+                    .foregroundStyle(Theme.text)
                 Text(subtitle(row))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
+            Spacer(minLength: Theme.s)
             if let rpe = row.log?.sessionRPE {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text("RPE \(rpe)")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.bodyText.weight(.semibold))
+                        .foregroundStyle(Theme.text)
                     if let load = row.log?.load {
                         Text("Last \(load)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
                     }
                 }
             } else if row.end <= now {
-                Text("RPE")
-                    .font(.caption.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .foregroundStyle(Color.accentColor)
-                    .background(Color.accentColor.opacity(0.12), in: .capsule)
+                Text("RPE eintragen")
+                    .font(.bodyText.weight(.semibold))
+                    .foregroundStyle(Theme.primary)
             }
         }
+        .frame(minHeight: Theme.touch)
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
@@ -591,64 +616,5 @@ private struct TrainingCard: View {
         if row.suggested == nil { parts.append("ohne Uhr") }
         if row.log?.isMatch == true, row.log?.minutesPlayed == nil { parts.append("Spielminuten fehlen") }
         return parts.joined(separator: " · ")
-    }
-}
-
-/// Links to the load and weight history with a one-line summary each.
-private struct HistoryCard: View {
-    let load: LoadSummary
-    let weight: [WeightPoint]
-    let open: (DashboardLink) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            linkRow(.load, systemImage: "flame.fill", tint: .accentColor, title: "Belastung", subtitle: loadSubtitle)
-            Divider()
-                .padding(.leading, 48)
-            linkRow(.trends(.weight), systemImage: "scalemass.fill", tint: .blue, title: "Gewicht", subtitle: weightSubtitle)
-        }
-        .card()
-    }
-
-    private var loadSubtitle: String {
-        var text = "7 Tage: \(MetricsFormat.load(load.acute)) AU"
-        if let zone = load.zone { text += " · \(zone.title)" }
-        if load.unrated > 0 { text += " · \(load.unrated) ohne RPE" }
-        return text
-    }
-
-    private var weightSubtitle: String {
-        guard let last = weight.last else { return "Noch keine Wiegung" }
-        var text = "\(ExplorerFormat.number(last.kg)) kg am \(last.day.formatted(.dateTime.day().month(.twoDigits).locale(ExplorerFormat.locale)))"
-        if let change = WeightTrend.weeklyChange(weight) {
-            text += " · Trend \(change < 0 ? "−" : "+")\(ExplorerFormat.number(abs(change), digits: 1)) kg/Woche"
-        }
-        return text
-    }
-
-    private func linkRow(_ link: DashboardLink, systemImage: String, tint: Color, title: String, subtitle: String) -> some View {
-        Button { open(link) } label: {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 36, height: 36)
-                    .background(tint.opacity(0.14), in: .circle)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.body.weight(.medium))
-                    Text(subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 6)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
     }
 }

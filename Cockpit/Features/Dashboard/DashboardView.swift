@@ -3,21 +3,18 @@ import SwiftUI
 
 /// Start screen: the daily card plus Apple Health sync.
 struct DashboardView: View {
-    /// Switches the tab of the root view (e.g. the "Belastung" link on the daily card).
+    /// Switches the tab of the root view (e.g. from a value to its history).
     var openTab: (AppTab) -> Void = { _ in }
+    let launcher: WorkoutLauncher
 
     private enum ActiveSheet: Identifiable {
-        case method
+        case metric(BaselineMetric)
         case checkIn(CheckInPhase, Date)
         case session(SessionDraft)
-        case planWeek
-        case summary(WorkoutSummary)
 
         var id: String {
             switch self {
-            case .method: "method"
-            case .planWeek: "planWeek"
-            case .summary(let summary): "summary-\(summary.id)"
+            case .metric(let metric): "metric-\(metric.rawValue)"
             case .checkIn(let phase, let day): "checkIn-\(phase.rawValue)-\(day.timeIntervalSince1970)"
             case .session(let draft): "session-\(draft.id)"
             }
@@ -55,112 +52,90 @@ struct DashboardView: View {
     @Query(sort: \CompletedSession.start) private var sessions: [CompletedSession]
     @Query private var exerciseLogs: [ExerciseLog]
     @State private var tracker = WorkoutTracker.shared
-    @State private var workout: WorkoutTarget?
-    /// Training just finished, shown as a summary once the training screen is closed.
-    @State private var finishedSummary: WorkoutSummary?
-
-    private struct WorkoutTarget: Identifiable {
-        let session: PlanSession
-        let day: Date
-        var id: String { session.id }
-    }
+    @State private var showsSettings = false
+    @State private var saveError: String?
 
     private var shownDay: Date { selectedDay ?? LocalDay.logicalToday(now) }
 
+    private var content: DailyCardContent {
+        DailyCardContent(
+            now: now,
+            day: selectedDay,
+            days: days,
+            workouts: workouts,
+            entries: entries,
+            sessions: sessions,
+            plan: planStore.currentDocument,
+            exerciseLogs: exerciseLogs,
+            trainings: tracker.workouts,
+            appExpiresAt: Self.appExpiresAt,
+            syncState: sync.state,
+            lastSync: sync.lastRun,
+            requestAccess: { Task { await sync.requestAccess(context: context) } },
+            retry: { Task { await sync.run(context: context) } },
+            openMetric: { sheet = .metric($0) },
+            openCheckIn: { sheet = .checkIn($0, shownDay) },
+            openSession: { sheet = .session($0) },
+            changeDay: changeDay,
+            goToToday: { changeDay(to: nil) },
+            answerMidday: { value in
+                saveError = QuestionnaireEntry.setAnswer(value.map { .int($0) }, for: "energy_midday", phase: .midday,
+                                                         day: shownDay, context: context)
+                afterChange()
+            },
+            hideSession: { pendingAction = .hide($0) },
+            deleteLog: { pendingAction = .delete($0) },
+            openLink: openHistory,
+            openTraining: { openTab(.training) },
+            logPastSession: { launcher.open($0, day: shownDay) }
+        )
+    }
+
     var body: some View {
+        let content = content
         NavigationStack {
             ScrollView {
-                DailyCardContent(
-                    now: now,
-                    day: selectedDay,
-                    days: days,
-                    workouts: workouts,
-                    entries: entries,
-                    sessions: sessions,
-                    plan: planStore.currentDocument,
-                    exerciseLogs: exerciseLogs,
-                    trainings: tracker.workouts,
-                    appExpiresAt: Self.appExpiresAt,
-                    syncState: sync.state,
-                    lastSync: sync.lastRun,
-                    requestAccess: { Task { await sync.requestAccess(context: context) } },
-                    retry: { Task { await sync.run(context: context) } },
-                    showMethod: { sheet = .method },
-                    openCheckIn: { sheet = .checkIn($0, shownDay) },
-                    openSession: { sheet = .session($0) },
-                    changeDay: changeDay,
-                    goToToday: { changeDay(to: nil) },
-                    answerMidday: { value in
-                        QuestionnaireEntry.setAnswer(value.map { .int($0) }, for: "energy_midday", phase: .midday,
-                                                     day: shownDay, context: context)
-                        afterChange()
-                    },
-                    hideSession: { pendingAction = .hide($0) },
-                    deleteLog: { pendingAction = .delete($0) },
-                    openLink: { link in
-                        switch link {
-                        case .load:
-                            openTab(.load)
-                        case .trends(let metric):
-                            UserDefaults.standard.set(metric.rawValue, forKey: TrendMetric.storageKey)
-                            openTab(.trends)
-                        }
-                    },
-                    openPlanWeek: { sheet = .planWeek },
-                    openWorkout: { openWorkout($0, day: shownDay) },
-                    resumeWorkout: resumeWorkout
-                )
-                .id(shownDay)
-                .transition(.push(from: slideEdge))
-                .padding(.horizontal)
-                .padding(.bottom, 24)
+                content
+                    .id(shownDay)
+                    .transition(.push(from: slideEdge))
+                    .padding(.horizontal, Theme.l)
+                    .padding(.bottom, Theme.xl)
             }
             .simultaneousGesture(daySwipe)
             .sensoryFeedback(.selection, trigger: shownDay)
             .background(Theme.screenBackground)
-            .navigationTitle(selectedDay == nil ? "Heute" : "Rückblick")
-            .refreshable { await refresh() }
-            .fullScreenCover(item: $workout, onDismiss: showSummary) { target in
-                if let plan = planStore.currentDocument {
-                    WorkoutView(session: target.session, plan: plan, day: target.day,
-                                readiness: TrainingData.planReadiness(on: target.day, entries: entries, sessions: sessions),
-                                onFinish: { finished in
-                                    prepareSummary(session: target.session, plan: plan, day: target.day, workout: finished)
-                                })
-                }
-            }
-            .sheet(item: $sheet) { sheet in
-                switch sheet {
-                case .method: MethodSheet()
-                case .checkIn(let phase, let day): CheckInView(phase: phase, day: day)
-                case .session(let draft): SessionLogView(draft: draft)
-                case .summary(let summary):
-                    WorkoutSummaryView(summary: summary, enterLoad: { enterLoad(for: summary) })
-                case .planWeek:
-                    if let plan = planStore.currentDocument {
-                        NavigationStack {
-                            PlanWeekView(
-                                plan: plan,
-                                today: shownDay,
-                                readiness: TrainingData.planReadiness(on: shownDay, entries: entries, sessions: sessions),
-                                done: { PlanEvaluation.doneSessions(in: $0, logs: TrainingData.loggedUnits(sessions), rows: exerciseLogs.map(\.row)) }
-                            )
-                            .toolbar {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button("Fertig") { self.sheet = nil }
-                                }
-                            }
-                        }
+            .safeAreaInset(edge: .top, spacing: 0) { AppBar { showsSettings = true } }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let action = content.action {
+                    ActionBar {
+                        Button(action.title) { run(action) }
+                            .buttonStyle(.primaryAction)
                     }
                 }
             }
-            .confirmationDialog(confirmationTitle, isPresented: Binding(
+            .toolbar(.hidden, for: .navigationBar)
+            .navigationDestination(isPresented: $showsSettings) { SettingsView() }
+            .refreshable { await refresh() }
+            .saveFailureAlert($saveError)
+            .sheet(item: $sheet) { sheet in
+                switch sheet {
+                case .metric(let metric):
+                    MetricSheet(metric: metric, day: shownDay, days: days, entries: entries) {
+                        self.sheet = nil
+                        openHistory(.trends(TrendMetric(baseline: metric)))
+                    }
+                case .checkIn(let phase, let day): CheckInView(phase: phase, day: day)
+                case .session(let draft): SessionLogView(draft: draft)
+                }
+            }
+            .alert(confirmationTitle, isPresented: Binding(
                 get: { pendingAction != nil },
                 set: { if !$0 { pendingAction = nil } }
-            ), titleVisibility: .visible, presenting: pendingAction) { action in
+            ), presenting: pendingAction) { action in
+                Button("Abbrechen", role: .cancel) {}
                 switch action {
                 case .hide(let row):
-                    Button("Workout ausblenden", role: .destructive) { hide(row) }
+                    Button("Ausblenden", role: .destructive) { hide(row) }
                 case .delete(let log):
                     Button("Löschen", role: .destructive) { delete(log) }
                 }
@@ -168,7 +143,7 @@ struct DashboardView: View {
                 switch action {
                 case .hide(let row):
                     Text(row.log == nil
-                         ? "Das Workout bleibt in Apple Health, zählt in Cockpit aber nicht mehr mit. Wieder einblenden unter „Daten“ → „Gespeicherte Tage“."
+                         ? "Das Workout bleibt in Apple Health, zählt in Cockpit aber nicht mehr mit. Wieder einblenden: Einstellungen → Gespeicherte Tage."
                          : "Das Workout bleibt in Apple Health, zählt in Cockpit aber nicht mehr mit. Der RPE-Eintrag dazu wird gelöscht.")
                 case .delete:
                     Text("RPE, Notiz und weitere Angaben zu dieser Einheit werden gelöscht.")
@@ -176,7 +151,7 @@ struct DashboardView: View {
             }
             .task {
                 await refresh()
-                await ReminderCenter.shared.requestAuthorizationIfNeeded()
+                await askForRemindersIfUseful()
                 await ReminderCenter.shared.refresh(context: context, inForeground: true)
             }
             .onChange(of: scenePhase) { _, phase in
@@ -223,48 +198,33 @@ struct DashboardView: View {
         withAnimation(.snappy(duration: 0.3)) { selectedDay = day }
     }
 
-    // MARK: - Training
+    // MARK: - Actions
 
-    private func openWorkout(_ session: PlanSession, day: Date) {
-        // A started training of this session keeps its day (e.g. after midnight or when continued later).
-        workout = WorkoutTarget(session: session, day: tracker.workout(for: session.id)?.day ?? day)
-    }
-
-    private func resumeWorkout(_ started: ActiveWorkout) {
-        if let session = planStore.currentDocument?.weeks.flatMap(\.sessions).first(where: { $0.id == started.sessionID }) {
-            workout = WorkoutTarget(session: session, day: started.day)
-        } else {
-            // The plan was replaced: end the training, its entries are saved already.
-            tracker.finish(started.sessionID)
+    private func run(_ action: DayAction) {
+        switch action {
+        case .resume(let training): launcher.resume(training, plan: planStore.currentDocument)
+        case .checkIn(let phase): sheet = .checkIn(phase, shownDay)
+        case .load(let draft): sheet = .session(draft)
+        case .start(let session, _): launcher.open(session, day: shownDay)
         }
     }
 
-    private func prepareSummary(session: PlanSession, plan: PlanDocument, day: Date, workout finished: ActiveWorkout?) {
-        let rows = exerciseLogs.map(\.row)
-        let day = finished?.day ?? day
-        // Nothing entered that day and the timer never ran: nothing to sum up.
-        guard finished != nil || rows.contains(where: { $0.day == day }) else { return }
-        let end = Date.now
-        let coveredByWatch = finished.map { training in
-            workouts.contains { $0.start < end && $0.end > training.startedAt }
-        } ?? true
-        let total = tracker.trainingTime(on: day, now: end)
-        finishedSummary = WorkoutSummary.make(session: session, plan: plan, rows: rows, day: day, workout: finished,
-                                              totalDuration: total > 0 ? total : nil, coveredByWatch: coveredByWatch)
+    private func openHistory(_ link: DashboardLink) {
+        switch link {
+        case .load:
+            UserDefaults.standard.set(HistorySection.load.rawValue, forKey: HistorySection.storageKey)
+        case .trends(let metric):
+            UserDefaults.standard.set(HistorySection.body.rawValue, forKey: HistorySection.storageKey)
+            UserDefaults.standard.set(metric.rawValue, forKey: TrendMetric.storageKey)
+        }
+        openTab(.history)
     }
 
-    private func showSummary() {
-        guard let summary = finishedSummary else { return }
-        finishedSummary = nil
-        sheet = .summary(summary)
-    }
-
-    /// Session log with the training's start and active time (pauses between visits excluded).
-    private func enterLoad(for summary: WorkoutSummary) {
-        guard let start = summary.startedAt else { return }
-        let minutes = max(5, Int(((summary.sessionDuration ?? 0) / 60).rounded()))
-        sheet = .session(SessionDraft(day: summary.day,
-                                      manual: ManualSession(start: start, durationMin: minutes, planUnit: summary.unit)))
+    /// iOS asks for notifications only once the app has been used: after the first check-in.
+    private func askForRemindersIfUseful() async {
+        let count = (try? context.fetchCount(FetchDescriptor<QuestionnaireEntry>())) ?? 0
+        guard count > 0 else { return }
+        await ReminderCenter.shared.requestAuthorizationIfNeeded()
     }
 
     private func refresh() async {
@@ -279,7 +239,10 @@ struct DashboardView: View {
     private func afterChange() {
         now = .now
         ExportService.shared.exportIfLinked(context: context)
-        Task { await ReminderCenter.shared.refresh(context: context, inForeground: true) }
+        Task {
+            await askForRemindersIfUseful()
+            await ReminderCenter.shared.refresh(context: context, inForeground: true)
+        }
     }
 
     private func hide(_ row: TrainingRow) {
@@ -288,35 +251,14 @@ struct DashboardView: View {
             workout.isHidden = true
         }
         if let log = row.log { context.delete(log) }
-        try? context.save()
+        saveError = context.saveMessage(undoOnFailure: true)
         afterChange()
     }
 
     private func delete(_ log: CompletedSession) {
         context.delete(log)
-        try? context.save()
+        saveError = context.saveMessage(undoOnFailure: true)
         afterChange()
     }
 
 }
-
-#if DEBUG
-#Preview {
-    NavigationStack {
-        ScrollView {
-            DailyCardContent(
-                now: .now,
-                days: PreviewData.days(endingAt: .now),
-                workouts: PreviewData.workouts(on: .now),
-                entries: PreviewData.entries(endingAt: .now),
-                sessions: PreviewData.sessions(on: .now),
-                syncState: .idle,
-                lastSync: .now
-            )
-            .padding(.horizontal)
-        }
-        .background(Theme.screenBackground)
-        .navigationTitle("Heute")
-    }
-}
-#endif

@@ -112,21 +112,21 @@ private struct MetricRow: View {
     let summary: MetricSummary
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.m) {
             Image(systemName: summary.metric.systemImage)
                 .foregroundStyle(.tint)
                 .frame(width: 28)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: Theme.xs) {
                 Text(summary.metric.title)
-                    .font(.headline)
+                    .font(.cardTitle)
                 Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.bodyText)
+                    .foregroundStyle(Theme.textSecondary)
             }
             Spacer()
             if summary.hasMultipleSources {
                 Image(systemName: "square.stack.3d.up.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(StatusTone.caution.mark)
                     .accessibilityLabel("Mehrere Quellen")
             }
         }

@@ -44,12 +44,12 @@ struct TileHeader: View {
     let assessment: MetricAssessment
 
     var body: some View {
-        HStack {
-            Label(assessment.metric.shortTitle, systemImage: assessment.metric.systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(assessment.metric.accent)
+        HStack(alignment: .firstTextBaseline) {
+            Text(assessment.metric.shortTitle)
+                .font(.cardTitle)
+                .foregroundStyle(Theme.text)
             Spacer()
-            chip
+            status
         }
 
         HStack(alignment: .firstTextBaseline) {
@@ -58,25 +58,24 @@ struct TileHeader: View {
             if case .available(let deviation) = assessment.status {
                 VStack(alignment: .trailing, spacing: 0) {
                     Text(MetricsFormat.difference(deviation.difference, for: assessment.metric))
-                        .font(.headline)
-                        .monospacedDigit()
+                        .font(.cardTitle)
                     Text("zur Norm")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private var chip: some View {
+    private var status: some View {
         switch assessment.status {
         case .available(let deviation):
-            StatusChip(text: deviation.band.shortTitle, tint: assessment.impact?.tint ?? .gray)
+            StatusText(text: deviation.band.shortTitle, tone: assessment.impact?.tone ?? .neutral)
         case .missingValue:
-            StatusChip(text: "noch kein Wert", tint: .gray)
+            StatusText(text: "Noch kein Wert", tone: .neutral)
         case .insufficientData:
-            StatusChip(text: "Norm im Aufbau", tint: .gray)
+            StatusText(text: "Norm im Aufbau", tone: .neutral)
         }
     }
 }
@@ -100,8 +99,8 @@ struct TileFooter: View {
                 Text("7 Tage \(MetricsFormat.difference(trend.difference, for: assessment.metric))")
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.detail)
+        .foregroundStyle(Theme.textSecondary)
         .lineLimit(1)
         .minimumScaleFactor(0.8)
     }
@@ -115,7 +114,7 @@ struct MetricTile<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.m) {
             TileHeader(assessment: model.assessment)
 
             RecentDaysChart(model: model)
@@ -125,8 +124,8 @@ struct MetricTile<Accessory: View>: View {
 
             if let detail {
                 Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             accessory
@@ -149,12 +148,14 @@ struct HRVTile: View {
     enum Source: String {
         case zepp
         case apple
+
+        static let storageKey = "hrv.source"
     }
 
     let apple: MetricTileModel
     let zepp: MetricTileModel
     var appleDetail: String?
-    @AppStorage("hrv.source") private var source: Source = .zepp
+    @AppStorage(Source.storageKey) private var source: Source = .zepp
 
     private static let options: [SegmentedTabs<Source>.Option] = [
         .init(value: .zepp, title: "Zepp · RMSSD"),
@@ -166,8 +167,7 @@ struct HRVTile: View {
             model: source == .zepp ? zepp : apple,
             detail: source == .zepp ? zeppDetail : appleDetail
         ) {
-            SegmentedTabs(options: Self.options, selection: $source, compact: true)
-                .padding(.top, 2)
+            SegmentedTabs(options: Self.options, selection: $source)
         }
     }
 
@@ -185,15 +185,14 @@ struct BigValue: View {
     let parts: [MetricsFormat.ValuePart]
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
+        HStack(alignment: .firstTextBaseline, spacing: Theme.xs) {
             ForEach(parts, id: \.self) { part in
                 Text(part.number)
-                    .font(.system(.largeTitle, design: .rounded, weight: .semibold))
-                    .monospacedDigit()
+                    .font(.metric)
                 if !part.unit.isEmpty {
                     Text(part.unit)
-                        .font(.system(.title3, design: .rounded, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .font(.cardTitle)
+                        .foregroundStyle(Theme.textSecondary)
                         .padding(.trailing, 4)
                 }
             }
@@ -208,7 +207,7 @@ struct RecentDaysChart: View {
     let model: MetricTileModel
 
     var body: some View {
-        let color = model.metric.accent
+        let color = Theme.primary
         let today = model.assessment.day
 
         Chart {
@@ -242,7 +241,7 @@ struct RecentDaysChart: View {
                     .foregroundStyle(Theme.cardBackground)
                     .symbolSize(isToday ? 170 : 75)
                 PointMark(x: .value("Tag", point.day), y: .value("Wert", point.value))
-                    .foregroundStyle(model.impacts[point.day]?.tint ?? color)
+                    .foregroundStyle(model.impacts[point.day]?.tone.mark ?? color)
                     .symbolSize(isToday ? 85 : 32)
             }
         }
@@ -255,7 +254,7 @@ struct RecentDaysChart: View {
                 if let day = value.as(Date.self) {
                     AxisValueLabel(anchor: .top) {
                         Text(day.formatted(.dateTime.weekday(.short).locale(ExplorerFormat.locale)))
-                            .font(.caption2)
+                            .font(.detail)
                             .fontWeight(day == today ? .bold : .regular)
                     }
                 }

@@ -47,8 +47,10 @@ final class QuestionnaireEntry {
     }
 
     /// Sets one answer directly (e.g. energy at noon from a notification button), creating the entry if needed.
+    /// - Returns: a message for the user if saving failed.
+    @discardableResult
     static func setAnswer(_ value: AnswerValue?, for questionID: String, phase: CheckInPhase, day: Date,
-                          context: ModelContext, now: Date = .now) {
+                          context: ModelContext, now: Date = .now) -> String? {
         let phaseRaw = phase.rawValue
         let existing = try? context.fetch(FetchDescriptor<QuestionnaireEntry>(
             predicate: #Predicate { $0.day == day && $0.phase == phaseRaw }
@@ -61,7 +63,7 @@ final class QuestionnaireEntry {
         var answers = entry.answers
         answers[questionID] = value
         entry.save(answers: answers, note: entry.note, now: now)
-        try? context.save()
+        return context.saveMessage()
     }
 
     /// Numeric values of one question keyed by day, e.g. for the Zepp RMSSD norm.

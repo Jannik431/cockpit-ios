@@ -11,13 +11,13 @@ struct SleepTile: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: Theme.m) {
             TileHeader(assessment: assessment)
 
             if segments.isEmpty {
                 Text(night?.asleepMin == nil ? "Für letzte Nacht gibt es noch keine Schlafdaten." : "Für diese Nacht sind keine Schlafphasen gespeichert.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(.bodyText)
+                    .foregroundStyle(Theme.textSecondary)
                     .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)
             } else {
                 Hypnogram(segments: segments, start: night?.inBedStart, end: night?.inBedEnd)
@@ -29,8 +29,8 @@ struct SleepTile: View {
 
             if let start = night?.inBedStart, let end = night?.inBedEnd {
                 Text("Im Bett \(MetricsFormat.timeRange(start, end))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .card()
@@ -96,7 +96,7 @@ private struct Hypnogram: View {
                 AxisValueLabel {
                     if let level = value.as(Double.self), let stage = Self.rows.first(where: { Double($0.level) == level }) {
                         Text(stage.shortTitle)
-                            .font(.caption2)
+                            .font(.detail)
                     }
                 }
             }
@@ -108,7 +108,7 @@ private struct Hypnogram: View {
                 if let date = value.as(Date.self) {
                     AxisValueLabel {
                         Text(MetricsFormat.time(date))
-                            .font(.caption2)
+                            .font(.detail)
                     }
                 }
             }
@@ -147,18 +147,17 @@ private struct StageLegend: View {
         if let night {
             HStack(spacing: 0) {
                 ForEach(Self.entries(for: night), id: \.stage) { entry in
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: Theme.xs) {
+                        HStack(spacing: Theme.xs) {
                             Circle()
                                 .fill(entry.stage.color)
                                 .frame(width: 7, height: 7)
                             Text(entry.stage.shortTitle)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                                .font(.detail)
+                                .foregroundStyle(Theme.textSecondary)
                         }
                         Text(MetricsFormat.minutes(entry.minutes))
-                            .font(.caption.weight(.medium))
-                            .monospacedDigit()
+                            .font(.detail.weight(.medium))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }

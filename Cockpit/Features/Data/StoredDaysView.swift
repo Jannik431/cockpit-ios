@@ -33,20 +33,20 @@ private struct DayRow: View {
     let workoutCount: Int
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.xs) {
             HStack {
                 Text(ExplorerFormat.day(metrics.day))
-                    .font(.headline)
+                    .font(.cardTitle)
                 Spacer()
                 if workoutCount > 0 {
                     Label("\(workoutCount)", systemImage: "figure.run")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.bodyText)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
             Text("Schlaf \(MetricsFormat.minutes(metrics.asleepMin)) · HRV \(MetricsFormat.hrv(metrics.hrvNightMeanMs)) · RP \(MetricsFormat.bpm(metrics.restingHR))")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .font(.bodyText)
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 }
@@ -55,6 +55,7 @@ struct DayDetailView: View {
     let metrics: DailyMetrics
     let workouts: [HealthWorkout]
     let assessments: [MetricAssessment]
+    @State private var saveError: String?
 
     var body: some View {
         List {
@@ -106,15 +107,15 @@ struct DayDetailView: View {
                             VStack(alignment: .leading) {
                                 Text(workout.activityTypeName ?? "Typ \(workout.activityTypeRaw)")
                                 Text(MetricsFormat.timeRange(workout.start, workout.end))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(.detail)
+                                    .foregroundStyle(Theme.textSecondary)
                             }
                             Spacer()
                             Button("Einblenden") {
                                 workout.isHidden = false
-                                try? workout.modelContext?.save()
+                                saveError = workout.modelContext?.saveMessage(undoOnFailure: true)
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(.secondaryAction)
                         }
                     }
                 } header: {
@@ -126,7 +127,7 @@ struct DayDetailView: View {
                 let sessions = WorkoutGrouping.sessions(from: workouts.filter { !$0.isHidden }.map(\.info))
                 if sessions.isEmpty {
                     Text("Keine Workouts")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 ForEach(sessions, id: \.start) { session in
                     LabeledContent {
@@ -146,6 +147,7 @@ struct DayDetailView: View {
                 }
             }
         }
+        .saveFailureAlert($saveError)
         .navigationTitle(ExplorerFormat.day(metrics.day))
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -154,8 +156,8 @@ struct DayDetailView: View {
     private func source(_ bundleID: String?) -> some View {
         if let bundleID {
             LabeledContent("Quelle", value: bundleID)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+                .font(.detail)
+                .foregroundStyle(Theme.textSecondary)
         }
     }
 }

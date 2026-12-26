@@ -12,7 +12,7 @@ struct ScreenshotTests {
     @Test(.enabled(if: directory != nil), arguments: [ColorScheme.light, .dark])
     func dailyCard(scheme: ColorScheme) throws {
         let now = Calendar.current.date(bySettingHour: 21, minute: 15, second: 0, of: .now)!
-        let view = DailyCardContent(
+        let content = DailyCardContent(
             now: now,
             days: PreviewData.days(endingAt: now),
             workouts: PreviewData.workouts(on: now),
@@ -21,11 +21,18 @@ struct ScreenshotTests {
             plan: PreviewData.plan(on: now),
             exerciseLogs: PreviewData.exerciseLogs(on: now),
             syncState: .idle,
-            lastSync: Calendar.current.date(bySettingHour: 7, minute: 42, second: 0, of: now),
-            openWorkout: { _ in }
+            lastSync: Calendar.current.date(bySettingHour: 7, minute: 42, second: 0, of: now)
         )
-        .padding(.horizontal)
-        .padding(.vertical, 12)
+        let view = VStack(spacing: 0) {
+            AppBar {}
+            content
+                .padding(.horizontal, Theme.l)
+                .padding(.bottom, Theme.l)
+            if let action = content.action {
+                ActionBar { Button(action.title) {}.buttonStyle(.primaryAction) }
+            }
+        }
+        .padding(.top, Theme.s)
         .frame(width: 393)
         .background(Theme.screenBackground)
         .environment(\.colorScheme, scheme)
@@ -47,7 +54,7 @@ struct ScreenshotTests {
             today: today,
             firstDay: entries.map(\.day).min() ?? today
         )
-        try render(screen(view, title: "Belastung", scheme: scheme), name: "load-\(scheme == .dark ? "dark" : "light")")
+        try render(screen(history(.load, view), title: "Verlauf", scheme: scheme), name: "load-\(scheme == .dark ? "dark" : "light")")
     }
 
     @Test(.enabled(if: directory != nil), arguments: [ColorScheme.light, .dark])
@@ -59,7 +66,26 @@ struct ScreenshotTests {
             today: LocalDay.logicalToday(now),
             metric: .constant(.zeppHRV)
         )
-        try render(screen(view, title: "Trends", scheme: scheme), name: "trends-\(scheme == .dark ? "dark" : "light")")
+        try render(screen(history(.body, view), title: "Verlauf", scheme: scheme), name: "trends-\(scheme == .dark ? "dark" : "light")")
+    }
+
+    @Test(.enabled(if: directory != nil), arguments: [ColorScheme.light, .dark])
+    func trainingScreen(scheme: ColorScheme) throws {
+        let now = Calendar.current.date(bySettingHour: 17, minute: 15, second: 0, of: .now)!
+        let today = LocalDay.logicalToday(now)
+        let plan = PreviewData.plan(on: now)
+        let entries = PreviewData.entries(endingAt: now)
+        let view = TrainingDashboard(plan: plan, day: today,
+                                     readiness: TrainingData.planReadiness(on: today, entries: entries, sessions: []),
+                                     done: [], rows: PreviewData.exerciseLogs(on: now).map(\.row))
+        try render(screen(view, title: "Training", scheme: scheme), name: "training-\(scheme == .dark ? "dark" : "light")")
+    }
+
+    private func history(_ section: HistorySection, _ content: some View) -> some View {
+        VStack(spacing: Theme.m) {
+            SegmentedTabs(options: HistorySection.allCases.map { .init(value: $0, title: $0.title) }, selection: .constant(section))
+            content
+        }
     }
 
     /// Review renders (git-ignored): summary after a training, weight trend, multi-choice symptoms.
@@ -98,7 +124,7 @@ struct ScreenshotTests {
             PerformanceForm.Lift(exerciseID: "pullup", role: nil, name: "Klimmzug (Gesamtlast)", latest: 108, best: 116,
                                  lastDay: now, entries: 4, trend: .down),
         ]
-        try render(screen(VStack(spacing: 12) { DayFormCard(form: form); PerformanceCard(lifts: lifts) }, title: "", scheme: .light),
+        try render(screen(VStack(spacing: 12) { ForEach([DayFormLevel.ready, .normal, .easy, .rest], id: \.self) { DayFormCard(form: DayForm(level: $0, signals: $0 == .easy ? form.signals : [], points: 0)) }; DayFormCard(form: nil); StrengthDashboard(lifts: lifts) }, title: "", scheme: .light),
                    name: "workout-form")
 
         let symptoms = QuestionRow(question: QuestionCatalog.question("symptoms")!, answer: .constant(.list([1, 5])))
@@ -113,8 +139,8 @@ struct ScreenshotTests {
                 .padding(.top, 8)
             content
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Theme.l)
+        .padding(.vertical, Theme.m)
         .frame(width: 393)
         .background(Theme.screenBackground)
         .environment(\.colorScheme, scheme)
@@ -163,13 +189,11 @@ struct ScreenshotTests {
                              order: 0, existing: logs[item.id], last: nil, readiness: nil,
                              isExpanded: expandedIDs.contains(item.id), toggle: {}, setDone: { _, _ in })
             }
-            RestBar(end: Date.now.addingTimeInterval(84), total: 150, tint: SessionKind.gym.tint, extend: { _ in }, skip: {})
-                .clipShape(.rect(cornerRadius: 16))
+            RestBar(end: Date.now.addingTimeInterval(84), total: 150, extend: { _ in }, skip: {})
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
+        .padding(.horizontal, Theme.l)
+        .padding(.vertical, Theme.m)
         .frame(width: 393)
-        .tint(SessionKind.gym.tint)
         .background(Theme.screenBackground)
         .environment(\.colorScheme, scheme)
         .environment(\.locale, Locale(identifier: "de_DE"))
@@ -178,7 +202,7 @@ struct ScreenshotTests {
     }
 
     private func render(_ view: some View, name: String) throws {
-        let renderer = ImageRenderer(content: view)
+        let renderer = ImageRenderer(content: view.environment(\.isRenderedOffscreen, true))
         renderer.scale = 3
         let data = try #require(renderer.uiImage?.pngData())
         try data.write(to: URL(fileURLWithPath: Self.directory!).appendingPathComponent("\(name).png"))

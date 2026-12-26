@@ -100,13 +100,24 @@ struct WorkoutSummaryView: View {
         NavigationStack {
             ScrollView {
                 content
-                    .padding(.horizontal)
-                    .padding(.bottom, 24)
+                    .padding(.horizontal, Theme.l)
+                    .padding(.bottom, Theme.xl)
             }
             .background(Theme.screenBackground)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ActionBar {
+                    if summary.needsManualLoad {
+                        Button("Belastung eintragen", action: enterLoad)
+                            .buttonStyle(.primaryAction)
+                    } else {
+                        Button("Fertig") { dismiss() }
+                            .buttonStyle(.primaryAction)
+                    }
+                }
+            }
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Schließen", systemImage: "xmark") { dismiss() }
                 }
             }
         }
@@ -114,148 +125,99 @@ struct WorkoutSummaryView: View {
 
     /// Without scroll view and navigation, so it can also be rendered for review.
     var content: some View {
-        let tint = SessionScales.kind(forPlanUnit: summary.unit).tint
-        return VStack(alignment: .leading, spacing: 16) {
-            hero(tint: tint)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            VStack(alignment: .leading, spacing: Theme.s) {
+                Text("Training beendet")
+                    .font(.metric)
+                    .foregroundStyle(Theme.text)
+                HStack(spacing: Theme.s) {
+                    ForEach(summary.units, id: \.self) { UnitBadge(unit: $0) }
+                    Text(summary.day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ExplorerFormat.locale)))
+                        .font(.bodyText)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+            .padding(.bottom, Theme.xs)
 
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.m), GridItem(.flexible())], spacing: Theme.m) {
                 if let duration = summary.totalDuration {
-                    stat("Gesamtzeit", WorkoutFormat.minutes(duration), "timer")
+                    stat("Gesamtzeit", WorkoutFormat.minutes(duration))
                 }
-                stat("Bewegt", volumeText(summary.volumeKg), "scalemass.fill")
-                stat("Übungen", "\(summary.doneCount)", "list.bullet")
-                stat("Sätze", "\(summary.sets)", "square.stack.3d.up.fill")
+                stat("Bewegt", volumeText(summary.volumeKg))
+                stat("Übungen", "\(summary.doneCount)")
+                stat("Sätze", "\(summary.sets)")
             }
 
-            if !summary.exercises.isEmpty {
-                exerciseList(tint: tint)
-            }
-
-            if !summary.increases.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Nächstes Mal steigern", systemImage: "arrow.up.forward.circle.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(tint)
-                    ForEach(summary.increases, id: \.self) { line in
-                        Text(line)
-                            .font(.subheadline)
-                            .monospacedDigit()
-                    }
-                    Text("Die Ziele der nächsten Woche setzt weiter die Planung.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            if summary.needsManualLoad {
+                VStack(alignment: .leading, spacing: Theme.xs) {
+                    Text("Noch kein Uhr-Workout")
+                        .font(.cardTitle)
+                        .foregroundStyle(Theme.text)
+                    Text("Ohne Belastung fehlt das Training in der Wochenlast. Kommt es von der Uhr, fragt Cockpit 30 Minuten danach.")
+                        .font(.bodyText)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
                 .card()
             }
 
-            loadCard(tint: tint)
+            if !summary.exercises.isEmpty { exerciseList }
+
+            if !summary.increases.isEmpty {
+                VStack(alignment: .leading, spacing: Theme.s) {
+                    CardHeader(title: "Nächstes Mal steigern")
+                    ForEach(summary.increases, id: \.self) { line in
+                        Text(line)
+                            .font(.bodyText)
+                            .foregroundStyle(Theme.text)
+                    }
+                    Text("Die Wochenziele setzt weiter die Planung.")
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+                .card()
+            }
+
+            if !summary.needsManualLoad, summary.sessionDuration != nil {
+                Text("Die Belastung fragt Cockpit 30 Minuten nach dem Uhr-Workout ab.")
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
+            }
         }
     }
 
-    private func hero(tint: Color) -> some View {
-        VStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(tint.gradient)
-                    .frame(width: 84, height: 84)
-                    .shadow(color: tint.opacity(0.4), radius: 16, y: 6)
-                Image(systemName: "flag.checkered")
-                    .font(.system(size: 34, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .symbolEffect(.bounce, value: summary.id)
-            Text("Training beendet")
-                .font(.title.weight(.bold))
-            HStack(spacing: 6) {
-                ForEach(summary.units, id: \.self) { UnitBadge(unit: $0) }
-                Text(summary.day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ExplorerFormat.locale)))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 12)
-    }
-
-    private func exerciseList(tint: Color) -> some View {
+    private var exerciseList: some View {
         let showUnits = summary.units.count > 1
         return VStack(alignment: .leading, spacing: 0) {
-            Label("Übungen", systemImage: "dumbbell.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(tint)
-                .padding(.bottom, 8)
+            CardHeader(title: "Übungen")
+                .padding(.bottom, Theme.xs)
             ForEach(summary.exercises) { exercise in
-                HStack(alignment: .center, spacing: 10) {
-                    Image(systemName: exercise.skipped ? "xmark.circle" : "checkmark.circle.fill")
-                        .foregroundStyle(exercise.skipped ? Color.secondary : Color.green)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            if showUnits { UnitBadge(unit: exercise.unit) }
-                            Text(exercise.name)
-                                .font(.subheadline.weight(.medium))
-                                .strikethrough(exercise.skipped)
-                        }
-                        Text(exercise.detail)
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                HStack(spacing: Theme.s) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(exercise.name)
+                            .font(.bodyText)
+                            .foregroundStyle(exercise.skipped ? Theme.textSecondary : Theme.text)
+                            .strikethrough(exercise.skipped)
+                        Text(exercise.detail.capitalizedFirst)
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
                     }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 2) {
+                    Spacer(minLength: Theme.s)
+                    VStack(alignment: .trailing, spacing: 0) {
                         if let volume = exercise.volumeKg, volume > 0 {
                             Text(volumeText(volume))
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .font(.bodyText.weight(.semibold))
+                                .foregroundStyle(Theme.text)
                         }
-                        if exercise.isBest {
-                            Label("Bestwert", systemImage: "trophy.fill")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.yellow)
-                        }
+                        if exercise.isBest { StatusText(text: "Neuer Bestwert", tone: .good) }
                     }
+                    if showUnits { UnitBadge(unit: exercise.unit) }
                 }
-                .padding(.vertical, 8)
-                .opacity(exercise.skipped ? 0.6 : 1)
+                .frame(minHeight: 52)
                 if exercise.id != summary.exercises.last?.id { Divider() }
             }
         }
         .card()
-    }
-
-    @ViewBuilder
-    private func loadCard(tint: Color) -> some View {
-        if summary.needsManualLoad {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "applewatch.slash")
-                        .font(.title2)
-                        .foregroundStyle(.orange)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Noch kein Uhr-Workout")
-                            .font(.subheadline.weight(.semibold))
-                        Text("Ohne Belastung (RPE) fehlt das Training in der Wochenlast. Mit der Uhr aufgezeichnet? Dann kommt die Abfrage wie gewohnt 30 Minuten nach dem Workout.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                Button(action: enterLoad) {
-                    Text("Belastung jetzt eintragen")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
-                Button("Kommt von der Uhr") { dismiss() }
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity)
-            }
-            .card()
-        } else if summary.sessionDuration != nil {
-            Label("Die Belastungsabfrage kommt 30 Minuten nach dem Uhr-Workout.", systemImage: "applewatch")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-        }
     }
 
     /// "980 kg", "4,2 t".
@@ -263,13 +225,16 @@ struct WorkoutSummaryView: View {
         kg >= 1000 ? "\(ExerciseEntryLogic.weight((kg / 100).rounded() / 10)) t" : "\(Int(kg.rounded())) kg"
     }
 
-    private func stat(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(title, systemImage: symbol)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: Theme.xs) {
+            Text(title)
+                .font(.detail)
+                .foregroundStyle(Theme.textSecondary)
             Text(value)
-                .font(.title2.weight(.bold).monospacedDigit())
+                .font(.metric)
+                .foregroundStyle(Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()

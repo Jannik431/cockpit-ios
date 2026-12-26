@@ -2,7 +2,8 @@ import SwiftData
 import SwiftUI
 
 /// Full-screen training mode for one planned session: exercises as cards, sets ticked off one by one,
-/// rest timer after each set, training timer in the title bar. Entries are saved as soon as a set is ticked.
+/// rest timer after each set, training time on top. Ticking a set is the main action; once everything is
+/// entered, the bottom bar offers to finish. Entries are saved as soon as a set is ticked.
 struct WorkoutView: View {
     let session: PlanSession
     let plan: PlanDocument
@@ -20,6 +21,7 @@ struct WorkoutView: View {
     @State private var expanded: String?
     @State private var confirmFinish = false
     @State private var restFinished = 0
+    @State private var saveError: String?
 
     private var sessionLogs: [String: ExerciseLog] {
         var result: [String: ExerciseLog] = [:]
@@ -40,14 +42,14 @@ struct WorkoutView: View {
 
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: Theme.m) {
                     header(entries: entries)
 
                     ForEach(session.items) { item in
                         let exercise = plan.exercise(item.exercise)
                         if item.isDropped {
                             PlanItemRow(item: item, exercise: exercise, readiness: nil)
-                                .padding(.horizontal, 4)
+                                .padding(.horizontal, Theme.l)
                         } else {
                             ExerciseCard(
                                 item: item,
@@ -68,38 +70,36 @@ struct WorkoutView: View {
                     }
 
                     if let error = logService.lastError {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
+                        HintRow(text: error, tone: .caution)
                     } else if !logService.isLinked {
-                        Label("Log-Datei noch nicht verknüpft: Daten → Export.", systemImage: "info.circle")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        Text("Trainingslog nicht verknüpft: Einstellungen → Dateien für die Planung.")
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
                     }
-
-                    Button {
-                        confirmFinish = true
-                    } label: {
-                        Label("Training beenden", systemImage: "flag.checkered")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(session.kind.tint)
-                    .padding(.top, 8)
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
+                .padding(.horizontal, Theme.l)
+                .padding(.bottom, Theme.xl)
             }
             .scrollDismissesKeyboard(.interactively)
-            .tint(session.kind.tint)
             .background(Theme.screenBackground)
-            .safeAreaInset(edge: .bottom) { restBar }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar(entries: entries) }
             .navigationTitle(session.title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Schließen", systemImage: "chevron.down") { dismiss() }
+                    Button("Verkleinern", systemImage: "chevron.down") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Beenden") { confirmFinish = true }
+                        .confirmationDialog(finishTitle(entries: entries), isPresented: $confirmFinish, titleVisibility: .visible) {
+                            let open = openItems(entries: entries)
+                            if open.isEmpty {
+                                Button("Beenden") { finish(skipping: []) }
+                            } else {
+                                Button("Offene als entfallen markieren") { finish(skipping: open) }
+                                Button("Offen lassen, später weiter") { finish(skipping: []) }
+                            }
+                        }
                 }
                 // The decimal pad has no return key.
                 ToolbarItemGroup(placement: .keyboard) {
@@ -109,15 +109,7 @@ struct WorkoutView: View {
                     }
                 }
             }
-            .confirmationDialog(finishTitle(entries: entries), isPresented: $confirmFinish, titleVisibility: .visible) {
-                let open = openItems(entries: entries)
-                if open.isEmpty {
-                    Button("Beenden") { finish(skipping: []) }
-                } else {
-                    Button("Offene als entfallen markieren") { finish(skipping: open) }
-                    Button("Offen lassen, später weiter") { finish(skipping: []) }
-                }
-            }
+            .saveFailureAlert($saveError)
             .task(id: current?.restEndsAt) { await waitForRestEnd() }
             .sensoryFeedback(.warning, trigger: restFinished)
             .onAppear {
@@ -138,11 +130,18 @@ struct WorkoutView: View {
                     pause: { tracker.pause(session.id) })
     }
 
+    /// Rest countdown while resting, "Training beenden" once every set is entered.
     @ViewBuilder
-    private var restBar: some View {
+    private func bottomBar(entries: [String: ExerciseLog]) -> some View {
         if let active = current, active.isRunning, let end = active.restEndsAt {
-            RestBar(end: end, total: active.restSeconds ?? WorkoutTracker.defaultRest, tint: session.kind.tint,
+            RestBar(end: end, total: active.restSeconds ?? WorkoutTracker.defaultRest,
                     extend: { tracker.extendRest(session.id, by: $0) }, skip: { tracker.skipRest(session.id) })
+        } else if isAllDone(entries: entries) {
+            // Nothing is open, so no confirmation is needed.
+            ActionBar {
+                Button("Training beenden") { finish(skipping: []) }
+                    .buttonStyle(.primaryAction)
+            }
         }
     }
 
@@ -179,6 +178,14 @@ struct WorkoutView: View {
         loggable.filter { entries[$0.id] == nil }
     }
 
+    /// Every exercise is skipped or has all its planned sets.
+    private func isAllDone(entries: [String: ExerciseLog]) -> Bool {
+        !loggable.isEmpty && loggable.allSatisfy { item in
+            guard let log = entries[item.id] else { return false }
+            return log.logStatus == .skipped || log.reps.isEmpty || log.reps.count >= (item.sets ?? 1)
+        }
+    }
+
     private func finishTitle(entries: [String: ExerciseLog]) -> String {
         let open = openItems(entries: entries).count
         return open == 0 ? "Training beenden?" : "\(open) Übungen noch offen"
@@ -196,9 +203,14 @@ struct WorkoutView: View {
             context.insert(log)
         }
         if !open.isEmpty {
-            try? context.save()
+            // Keep the screen open, so nothing is lost and finishing can be tried again.
+            if let message = context.saveMessage(undoOnFailure: true) {
+                saveError = message
+                return
+            }
             logService.exportIfLinked(context: context)
         }
+        Haptics.success()
         let finished = tracker.finish(session.id)
         onFinish(finished)
         dismiss()
@@ -232,6 +244,7 @@ struct ExerciseCard: View {
     @State private var note = ""
     @State private var skipped = false
     @State private var markedDone = false
+    @State private var saveError: String?
     @FocusState private var noteFocused: Bool
 
     init(item: PlanItem, exercise: PlanExercise?, session: PlanSession, day: Date, order: Int, existing: ExerciseLog?,
@@ -289,7 +302,7 @@ struct ExerciseCard: View {
     private var doneReps: [Int] { sets.filter(\.done).map(\.reps) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Theme.m) {
             Button(action: toggle) { headerRow }
                 .buttonStyle(.plain)
 
@@ -302,31 +315,32 @@ struct ExerciseCard: View {
         .overlay {
             if isExpanded {
                 RoundedRectangle(cornerRadius: Theme.cardRadius)
-                    .strokeBorder(session.kind.tint.opacity(0.6), lineWidth: 1.5)
+                    .strokeBorder(Theme.primary, lineWidth: 1.5)
             }
         }
+        .saveFailureAlert($saveError)
         .onChange(of: noteFocused) { _, focused in if !focused { persist() } }
     }
 
     private var headerRow: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: Theme.m) {
             statusIcon
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Theme.xs) {
                 Text(title)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-                Text(subtitle)
-                    .font(.caption)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .font(.cardTitle)
+                    .foregroundStyle(Theme.text)
+                Text(subtitle.capitalizedFirst.unitsKeptTogether)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
             Image(systemName: "chevron.down")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .font(.detail.weight(.semibold))
+                .foregroundStyle(Theme.textSecondary)
                 .rotationEffect(.degrees(isExpanded ? 180 : 0))
         }
+        .frame(minHeight: Theme.touch)
         .contentShape(.rect)
     }
 
@@ -342,8 +356,8 @@ struct ExerciseCard: View {
             "circle"
         }
         Image(systemName: symbol)
-            .font(.title2)
-            .foregroundStyle(skipped ? Color.secondary : (existing != nil ? Color.green : Color.secondary.opacity(0.5)))
+            .font(.metric)
+            .foregroundStyle(skipped || existing == nil ? Theme.series2 : StatusTone.good.mark)
     }
 
     private var isComplete: Bool {
@@ -370,41 +384,40 @@ struct ExerciseCard: View {
 
     @ViewBuilder
     private var inputs: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: Theme.xs) {
             if let last {
                 Text("Letztes Mal \(last.day.formatted(.dateTime.day().month(.twoDigits).locale(ExplorerFormat.locale))): \(ExerciseEntryLogic.summary(last))")
-                    .font(.footnote)
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
             }
             if let itemNote = item.note {
                 Text(itemNote)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
             }
             if let requires = item.requires, !requires.isEmpty, let readiness,
                PlanEvaluation.state(of: requires, readiness: readiness) == .violated {
-                HintRow(text: item.alternative ?? "Heute nicht wie geplant", systemImage: "exclamationmark.triangle.fill",
-                        tint: .orange, small: true)
+                HintRow(text: item.alternative ?? "Heute nicht wie geplant", tone: .caution)
             }
         }
 
         if skipped {
             HStack {
                 Text("Heute entfallen")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Button("Doch machen") {
                     skipped = false
                     persist()
                 }
+                .buttonStyle(.secondaryAction)
             }
         } else {
             switch measure {
             case .kg: weightRow
             case .contacts:
                 HStack {
-                    Text("Kontakte").foregroundStyle(.secondary)
+                    Text("Kontakte").foregroundStyle(Theme.textSecondary)
                     Spacer()
                     CountStepper(value: Binding(get: { Int(value ?? 0) }, set: { value = Double($0); if markedDone { persist() } }), step: 5)
                 }
@@ -412,69 +425,67 @@ struct ExerciseCard: View {
             }
 
             if hasSets {
-                VStack(spacing: 6) {
+                VStack(spacing: Theme.s) {
                     HStack {
-                        Text("Satz")
-                            .frame(width: 30, alignment: .leading)
                         Text(setsColumnTitle)
                         Spacer()
-                        Text("erledigt")
+                        Text("Erledigt")
                     }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
                     ForEach(sets.indices, id: \.self) { index in
                         setRow(index)
                     }
                     HStack {
-                        Button("Satz", systemImage: "plus") {
+                        Button("Satz dazu", systemImage: "plus") {
                             sets.append(SetDraft(reps: sets.last?.reps ?? 0, done: false))
                         }
                         Spacer()
-                        Button("Satz", systemImage: "minus") { removeSet() }
+                        Button("Satz weg", systemImage: "minus") { removeSet() }
                             .disabled(sets.count <= 1)
+                            .opacity(sets.count <= 1 ? 0.4 : 1)
                     }
-                    .buttonStyle(.borderless)
-                    .font(.subheadline)
+                    .buttonStyle(.secondaryAction)
                 }
             } else {
-                Button {
+                let toggleDone = {
                     markedDone.toggle()
                     persist()
                     if markedDone { setDone(1, true) }
-                } label: {
-                    Label(markedDone ? "Erledigt" : "Als erledigt markieren",
-                          systemImage: markedDone ? "checkmark.circle.fill" : "circle")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44)
                 }
-                .buttonStyle(.bordered)
-                .tint(markedDone ? .green : session.kind.tint)
+                if markedDone {
+                    Button("Erledigt", systemImage: "checkmark.circle.fill", action: toggleDone)
+                        .buttonStyle(SecondaryButtonStyle(fullWidth: true))
+                } else {
+                    Button("Als erledigt abhaken", action: toggleDone)
+                        .buttonStyle(.primaryAction)
+                }
             }
 
             if hasRIR {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: Theme.s) {
                     Text("RIR letzter Satz")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                     RIRPicker(value: Binding(get: { rir }, set: { rir = $0; persist() }))
                 }
             }
 
             if measure == .kg, !doneReps.isEmpty {
                 let status = TrainingLog.status(value: value, reps: doneReps, rir: rir, item: item, measure: measure)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: Theme.xs) {
                     let e1rm = TrainingLog.e1rm(value: value, reps: doneReps, rir: rir, measure: measure.rawValue)
-                    Text([status.title, e1rm.map { "e1RM \(ExerciseEntryLogic.weight($0)) kg" }].compactMap { $0 }.joined(separator: " · "))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    Text([status.title, e1rm.map { "e1RM \(ExerciseEntryLogic.weight($0)) kg" }].compactMap { $0 }.joined(separator: " · ").capitalizedFirst)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                     if let e1rm {
                         PerformanceLine(comparison: PerformanceForm.compare(today: e1rm, history: previous))
                     }
                     if isComplete, let advice = TrainingLog.advice(progression: item.progression, value: value, reps: doneReps,
                                                                     rir: rir, targetSets: item.sets) {
                         Label(ExerciseEntryLogic.adviceText(advice), systemImage: "arrow.up.forward.circle")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(session.kind.tint)
+                            .font(.detail.weight(.medium))
+                            .foregroundStyle(Theme.primary)
                     }
                 }
             }
@@ -483,26 +494,24 @@ struct ExerciseCard: View {
         HStack {
             TextField("Notiz", text: $note, axis: .vertical)
                 .focused($noteFocused)
-                .font(.subheadline)
+                .font(.bodyText)
             if !skipped {
                 Button("Entfällt") {
                     skipped = true
                     persist()
                 }
-                .font(.subheadline)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.secondaryAction)
             }
         }
     }
 
     private var weightRow: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Theme.m) {
             RoundButton(systemImage: "minus") { stepWeight(-ExerciseEntryLogic.weightStep) }
             TextField("kg", text: $weightText)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.center)
-                .font(.title2.weight(.semibold).monospacedDigit())
+                .font(.metric)
                 .onChange(of: weightText) { _, text in
                     let parsed = ExerciseEntryLogic.parseWeight(text)
                     guard parsed != value else { return }
@@ -510,7 +519,7 @@ struct ExerciseCard: View {
                     persist()
                 }
             Text("kg")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
             RoundButton(systemImage: "plus") { stepWeight(ExerciseEntryLogic.weightStep) }
         }
     }
@@ -518,35 +527,31 @@ struct ExerciseCard: View {
     private func setRow(_ index: Int) -> some View {
         let draft = sets.indices.contains(index) ? sets[index] : SetDraft(reps: 0, done: false)
         let isNext = !draft.done && sets.firstIndex(where: { !$0.done }) == index
-        let tint = session.kind.tint
-        return HStack(spacing: 12) {
+        return HStack(spacing: Theme.s) {
             Text("\(index + 1)")
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .foregroundStyle(draft.done ? Color.green : (isNext ? tint : .secondary))
-                .frame(width: 18)
+                .font(.cardTitle)
+                .foregroundStyle(isNext ? Theme.primary : Theme.textSecondary)
+                .frame(width: 16)
+                .accessibilityLabel("Satz \(index + 1)")
             CountStepper(value: repBinding(index), step: measure == .s ? 5 : 1, unit: unitLabel)
-            Spacer()
+            Spacer(minLength: 0)
             Button {
                 toggleSet(index)
             } label: {
                 Image(systemName: draft.done ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 36))
-                    .foregroundStyle(draft.done ? Color.green : tint)
+                    .font(.metric)
+                    .foregroundStyle(draft.done ? StatusTone.good.mark : Theme.primary)
                     .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 56, height: Theme.touch)
+                    .contentShape(.rect)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(draft.done ? "Satz \(index + 1) erledigt" : "Satz \(index + 1) abhaken")
             .sensoryFeedback(.success, trigger: draft.done) { _, done in done }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(rowBackground(done: draft.done, isNext: isNext), in: .rect(cornerRadius: 14))
-    }
-
-    private func rowBackground(done: Bool, isNext: Bool) -> Color {
-        if done { return Color.green.opacity(0.1) }
-        if isNext { return session.kind.tint.opacity(0.1) }
-        return Color.secondary.opacity(0.06)
+        .padding(.leading, Theme.s)
+        .padding(.vertical, Theme.xs)
+        .background(isNext ? Theme.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: Theme.controlRadius))
     }
 
     /// "Wdh · Ziel 3–5", "Sekunden · Ziel 45".
@@ -621,8 +626,8 @@ struct ExerciseCard: View {
         guard shouldExist else {
             if let log {
                 context.delete(log)
-                try? context.save()
-                TrainingLogService.shared.exportIfLinked(context: context, allowedRemovals: 1)
+                saveError = context.saveMessage()
+                if saveError == nil { TrainingLogService.shared.exportIfLinked(context: context, allowedRemovals: 1) }
             }
             return
         }
@@ -657,8 +662,8 @@ struct ExerciseCard: View {
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         entry.note = trimmed.isEmpty ? nil : trimmed
         entry.updatedAt = .now
-        try? context.save()
-        TrainingLogService.shared.exportIfLinked(context: context)
+        saveError = context.saveMessage()
+        if saveError == nil { TrainingLogService.shared.exportIfLinked(context: context) }
     }
 
     /// The stored entry, fetched fresh so two quick saves never create two entries.
@@ -686,7 +691,7 @@ extension ExerciseLog {
     }
 }
 
-/// Top of the training screen: training time (running, paused or not started) and the progress ring.
+/// Top of the training screen: training time (running, paused or not started) and one segment per exercise.
 struct WorkoutHero: View {
     let session: PlanSession
     let progress: SessionProgress
@@ -695,64 +700,43 @@ struct WorkoutHero: View {
     var pause: () -> Void = {}
 
     var body: some View {
-        let tint = session.kind.tint
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    UnitBadge(unit: session.unit)
-                    if let minutes = session.durationMin {
-                        Text("ca. \(minutes) min")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            HStack(spacing: Theme.s) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let timerStart = workout?.timerStart {
+                        Text(timerStart, style: .timer)
+                            .font(.metric)
+                            .foregroundStyle(Theme.text)
+                            .accessibilityLabel("Trainingszeit")
+                    } else {
+                        Text(WorkoutFormat.duration(workout?.elapsed() ?? 0))
+                            .font(.metric)
+                            .foregroundStyle(Theme.textSecondary)
                     }
+                    Text(caption)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
-                if let workout, let timerStart = workout.timerStart {
-                    Text(timerStart, style: .timer)
-                        .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
-                        .accessibilityLabel("Trainingszeit")
-                    Button(action: pause) {
-                        Label("Pausieren", systemImage: "pause.fill")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(tint)
-                } else if let workout {
-                    Text(WorkoutFormat.duration(workout.elapsed()))
-                        .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Button(action: start) {
-                        Label("Fortsetzen", systemImage: "play.fill")
-                            .font(.subheadline.weight(.semibold))
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(tint)
+                Spacer(minLength: Theme.s)
+                if workout?.isRunning == true {
+                    Button("Pausieren", systemImage: "pause.fill", action: pause)
+                        .buttonStyle(.secondaryAction)
                 } else {
-                    Button(action: start) {
-                        Label("Training starten", systemImage: "play.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 6)
-                            .frame(minHeight: 40)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(tint)
-                    Text("Startet auch mit dem ersten abgehakten Satz.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    Button(workout == nil ? "Starten" : "Fortsetzen", systemImage: "play.fill", action: start)
+                        .buttonStyle(.secondaryAction)
                 }
             }
-            Spacer(minLength: 8)
-            ProgressRing(value: Double(progress.entered), total: Double(max(progress.total, 1)), tint: tint) {
-                VStack(spacing: 0) {
-                    Text("\(progress.entered)/\(progress.total)")
-                        .font(.headline.monospacedDigit())
-                    Text("Übungen")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 84, height: 84)
+            SegmentBar(filled: progress.entered, total: progress.total)
+            Text("\(progress.entered) von \(progress.total) Übungen")
+                .font(.detail)
+                .foregroundStyle(Theme.textSecondary)
         }
         .card()
+    }
+
+    private var caption: String {
+        if let workout { return workout.isRunning ? "Trainingszeit" : "Pausiert" }
+        return "Startet mit dem ersten Satz"
     }
 }
 
@@ -780,43 +764,19 @@ struct PerformanceLine: View {
     let comparison: PerformanceForm.Comparison
 
     var body: some View {
-        HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.xs) {
             if let change = comparison.vsRecent {
+                let tone: StatusTone = change >= 0.01 ? .good : (change <= -0.05 ? .caution : .neutral)
                 Label("\(PerformanceForm.percent(change)) zum Schnitt der letzten \(PerformanceForm.recentCount)",
                       systemImage: change >= 0.01 ? "arrow.up.right" : (change <= -0.05 ? "arrow.down.right" : "arrow.right"))
-                    .foregroundStyle(change >= 0.01 ? Color.green : (change <= -0.05 ? Color.orange : Color.secondary))
+                    .foregroundStyle(tone.text)
             }
             if comparison.isBest {
-                Label("Neuer Bestwert", systemImage: "trophy.fill")
-                    .foregroundStyle(.yellow)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.yellow.opacity(0.15), in: .capsule)
+                Label("Neuer Bestwert", systemImage: "trophy")
+                    .foregroundStyle(StatusTone.good.text)
             }
         }
-        .font(.footnote.weight(.semibold))
-    }
-}
-
-// MARK: - Progress ring
-
-struct ProgressRing<Label: View>: View {
-    let value: Double
-    let total: Double
-    let tint: Color
-    @ViewBuilder var label: Label
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .stroke(tint.opacity(0.15), lineWidth: 9)
-            Circle()
-                .trim(from: 0, to: min(value / total, 1))
-                .stroke(tint, style: StrokeStyle(lineWidth: 9, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .animation(.snappy, value: value)
-            label
-        }
+        .font(.detail.weight(.semibold))
     }
 }
 
@@ -826,42 +786,38 @@ struct ProgressRing<Label: View>: View {
 struct RestBar: View {
     let end: Date
     let total: Int
-    let tint: Color
     let extend: (Int) -> Void
     let skip: () -> Void
 
     var body: some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Pause")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(timerInterval: Date.now...max(end, .now), countsDown: true)
-                    .font(.title.weight(.bold).monospacedDigit())
-                    .foregroundStyle(tint)
-                    .lineLimit(1)
-                    .frame(minWidth: 76, alignment: .leading)
+        ActionBar {
+            VStack(spacing: Theme.s) {
+                HStack(spacing: Theme.s) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Pause")
+                            .font(.detail)
+                            .foregroundStyle(Theme.textSecondary)
+                        Text(timerInterval: Date.now...max(end, .now), countsDown: true)
+                            .font(.metric)
+                            .foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("−15") { extend(-15) }
+                        .accessibilityLabel("15 Sekunden kürzer")
+                    Button("+30") { extend(30) }
+                        .accessibilityLabel("30 Sekunden länger")
+                    Button("Weiter", action: skip)
+                }
+                .buttonStyle(.secondaryAction)
                 ProgressView(timerInterval: end.addingTimeInterval(-Double(total))...end, countsDown: true) {
                     EmptyView()
                 } currentValueLabel: {
                     EmptyView()
                 }
-                .tint(tint)
+                .tint(Theme.primary)
             }
-            Group {
-                Button("−15") { extend(-15) }
-                Button("+30") { extend(30) }
-            }
-            .buttonStyle(.bordered)
-            .tint(tint)
-            Button("Weiter", action: skip)
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
         }
-        .font(.subheadline.weight(.semibold))
-        .padding()
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
     }
 }
 
@@ -874,10 +830,10 @@ struct CountStepper: View {
     var unit: String?
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Theme.xs) {
             RoundButton(systemImage: "minus") { value = max(value - step, 0) }
             Text(unit.map { "\(value) \($0)" } ?? "\(value)")
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(.cardTitle)
                 .frame(minWidth: 44)
                 .contentTransition(.numericText())
             RoundButton(systemImage: "plus") { value += step }
@@ -886,40 +842,22 @@ struct CountStepper: View {
     }
 }
 
-struct RoundButton: View {
-    let systemImage: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: systemImage)
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.tint)
-                .frame(width: 36, height: 36)
-                .background(.tint.opacity(0.14), in: .circle)
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel(systemImage == "plus" ? "mehr" : "weniger")
-    }
-}
-
 /// RIR 0–5 as equal-width chips; tapping the selected one clears it.
 struct RIRPicker: View {
     @Binding var value: Int?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.s) {
             ForEach(0...5, id: \.self) { rir in
                 let selected = value == rir
                 Button {
                     value = selected ? nil : rir
                 } label: {
                     Text(rir == 5 ? "5+" : "\(rir)")
-                        .font(.subheadline.weight(.semibold).monospacedDigit())
-                        .frame(maxWidth: .infinity, minHeight: 36)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .background(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(Color.secondary.opacity(0.12)),
-                                    in: .rect(cornerRadius: 9))
+                        .font(.bodyText.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: Theme.touch)
+                        .foregroundStyle(selected ? Color.white : Theme.text)
+                        .background(selected ? Theme.primaryFill : Theme.control, in: .rect(cornerRadius: Theme.badgeRadius))
                 }
                 .buttonStyle(.borderless)
             }

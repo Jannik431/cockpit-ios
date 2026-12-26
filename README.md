@@ -5,14 +5,14 @@ A personal iOS training dashboard that reads sleep, heart rate variability and r
 > **Status:** Phase 1 in progress. Health import, personal baselines, the daily card, check-ins, session RPE, the daily CSV export, load monitoring, trends, the training plan view and workout logging are done. See the [roadmap](#roadmap).
 
 <p align="center">
-  <img src="docs/screenshots/daily-card-light.png" width="300" alt="Daily card in light mode: sleep hypnogram, HRV and resting heart rate over 10 days, each with its deviation from the personal norm">
+  <img src="docs/screenshots/daily-card-light.png" width="300" alt="Today screen in light mode: day form with four segments, planned training, check-ins, values with their deviation from the personal norm, and one main action at the bottom">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/daily-card-dark.png" width="300" alt="Daily card in dark mode">
+  <img src="docs/screenshots/daily-card-dark.png" width="300" alt="Today screen in dark mode">
 </p>
 <p align="center">
-  <img src="docs/screenshots/load-light.png" width="300" alt="Load screen: last 7 days with zone scale, history chart by week, knee pain next to daily load">
+  <img src="docs/screenshots/load-light.png" width="300" alt="History, load: last 7 days with zone scale, history chart by week, knee pain next to daily load">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/trends-dark.png" width="300" alt="Trends screen in dark mode: tracker HRV over 90 days with 7-day mean and norm range">
+  <img src="docs/screenshots/trends-dark.png" width="300" alt="History, body values in dark mode: tracker HRV over 90 days with 7-day mean and norm range">
 </p>
 <p align="center"><sub>Rendered with synthetic data (<code>scripts/screenshots.sh</code>).</sub></p>
 
@@ -44,6 +44,7 @@ Wearables produce a lot of numbers, but most apps condense them into an opaque �
 
 ## Design decisions
 
+- **One design system:** one primary colour, three status tones, four text sizes, a 4 pt grid and 44 pt touch targets, checked against WCAG AA ([docs/design-system.md](docs/design-system.md)). Every screen has one main action within reach of the thumb.
 - **Local-first:** All health data stays on the device (SwiftData). No backend, no accounts, no tracking. The only exception is the daily CSV, which is written into a file the user links deliberately.
 - **Versioned data:** The SwiftData schema is versioned (V1 → V2 → V3, each with a frozen copy of the changed models and a migration test, plus a backup before every migration), because check-in answers cannot be re-imported. Question and scale versions are stored with every answer.
 - **Read-only HealthKit:** Cockpit never writes to Apple Health.

@@ -39,6 +39,17 @@ struct SessionLogView: View {
     @State private var note = ""
     @State private var loaded = false
     @State private var confirmHide = false
+    @State private var confirmDelete = false
+    @State private var initialState: [String] = []
+    @State private var saveError: String?
+    /// The new entry after a failed attempt, so trying again does not create a second one.
+    @State private var created: CompletedSession?
+
+    /// Everything that can be entered, to notice unsaved changes.
+    private var formState: [String] {
+        [kind.rawValue, planUnit ?? "", "\(start.timeIntervalSince1970)", "\(durationMin)", note, "\(shoulderTriggers.sorted())"]
+            + [rpe, matchIndex, throwVolume, kneeLeft, kneeRight, shoulderLeft, shoulderRight, elbow, minutesPlayed].map { $0.map(String.init) ?? "" }
+    }
 
     private var fromHealth: Bool { draft.suggested != nil || draft.existing?.workoutIDs.isEmpty == false }
 
@@ -60,28 +71,28 @@ struct SessionLogView: View {
                     Text("Einheit laut Plan")
                 } footer: {
                     if planUnit == nil {
-                        Text("Bitte die Einheit aus dem Plan wählen. Erkannt: \(kind.title).")
+                        Text("Erkannt: \(kind.title). Einheit aus dem Plan wählen.")
                     }
                 }
 
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: Theme.s) {
                         HStack(alignment: .firstTextBaseline) {
                             Text("Session-RPE")
-                                .font(.body.weight(.medium))
+                                .font(.bodyText.weight(.medium))
                             Spacer()
                             Text(rpe.map { "\($0) · \(SessionScales.rpeLabel($0))" } ?? "nicht angegeben")
-                                .font(.body.weight(rpe == nil ? .regular : .semibold))
-                                .foregroundStyle(rpe == nil ? Color.secondary : Color.accentColor)
+                                .font(.bodyText.weight(rpe == nil ? .regular : .semibold))
+                                .foregroundStyle(rpe == nil ? Theme.textSecondary : Theme.primary)
                         }
                         ScaleSlider(range: 0...10, value: $rpe, low: "Ruhe", high: "maximal")
                     }
                     .padding(.vertical, 4)
                 } header: {
-                    Text("Wie anstrengend war die Einheit insgesamt?")
+                    Text("Wie anstrengend war es?")
                         .textCase(nil)
                 } footer: {
-                    Text("Session-RPE (Borg CR10). Am aussagekräftigsten etwa 30 Minuten nach dem Training. Belastung = RPE × Dauer\(rpe.map { ": \($0 * durationMin)" } ?? "").")
+                    Text("Am besten 30 Minuten nach dem Training. Last = RPE × Dauer\(rpe.map { ": \($0 * durationMin)" } ?? "").")
                 }
 
                 Section {
@@ -91,16 +102,16 @@ struct SessionLogView: View {
                     painRow("Schulter rechts", value: $shoulderRight)
                     painRow("Ellenbogen", value: $elbow)
                     if (shoulderLeft ?? 0) > 0 || (shoulderRight ?? 0) > 0 {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: Theme.s) {
                             Text("Schulter: Auslöser")
-                                .font(.body.weight(.medium))
+                                .font(.bodyText.weight(.medium))
                             MultiChoiceButtons(options: SessionScales.shoulderTriggers, selection: $shoulderTriggers)
                         }
                         .padding(.vertical, 4)
                     }
                 } header: {
                     HStack {
-                        Text("Beschwerden während der Einheit")
+                        Text("Beschwerden dabei")
                         Spacer()
                         Button("Keine Beschwerden") {
                             kneeLeft = 0
@@ -109,7 +120,8 @@ struct SessionLogView: View {
                             shoulderRight = 0
                             elbow = 0
                         }
-                        .font(.caption.weight(.semibold))
+                        .font(.bodyText.weight(.semibold))
+                        .frame(minHeight: Theme.touch)
                         .textCase(nil)
                     }
                 }
@@ -121,14 +133,12 @@ struct SessionLogView: View {
                                 LabeledContent("Spielminuten", value: minutesPlayed.map { "\($0) min" } ?? "nicht angegeben")
                             }
                             if minutesPlayed == nil {
-                                Label("Bitte die Spielminuten eintragen.", systemImage: "exclamationmark.circle")
-                                    .font(.footnote)
-                                    .foregroundStyle(.orange)
+                                HintRow(text: "Spielminuten fehlen noch.", tone: .caution)
                             }
                         }
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: Theme.s) {
                             Text("Wurfvolumen")
-                                .font(.body.weight(.medium))
+                                .font(.bodyText.weight(.medium))
                             OptionButtons(options: SessionScales.throwVolumes, selection: $throwVolume)
                         }
                         .padding(.vertical, 4)
@@ -142,38 +152,44 @@ struct SessionLogView: View {
 
                 if draft.existing != nil || draft.suggested != nil {
                     Section {
-                        if let existing = draft.existing {
-                            Button(fromHealth ? "RPE-Eintrag löschen" : "Einheit löschen", role: .destructive) {
-                                context.delete(existing)
-                                try? context.save()
-                                dismiss()
-                            }
+                        if draft.existing != nil {
+                            Button(fromHealth ? "RPE-Eintrag löschen" : "Einheit löschen", role: .destructive) { confirmDelete = true }
                         }
                         if draft.suggested != nil {
                             Button("Workout ausblenden (falsch erkannt)", role: .destructive) { confirmHide = true }
                         }
                     } footer: {
-                        Text(fromHealth ? "Das Workout in Apple Health bleibt erhalten. Ausgeblendete Workouts lassen sich unter „Gespeicherte Tage“ wieder einblenden." : "")
+                        Text(fromHealth ? "Das Workout in Apple Health bleibt erhalten. Wieder einblenden: Einstellungen → Gespeicherte Tage." : "")
                     }
                 }
             }
-            .confirmationDialog("Workout ausblenden?", isPresented: $confirmHide, titleVisibility: .visible) {
+            .alert("Workout ausblenden?", isPresented: $confirmHide) {
+                Button("Abbrechen", role: .cancel) {}
                 Button("Ausblenden", role: .destructive, action: hideWorkout)
             } message: {
                 Text("Es zählt dann nirgends mehr mit. Ein RPE-Eintrag dazu wird gelöscht.")
             }
             .navigationTitle(draft.existing == nil ? "Einheit erfassen" : "Einheit bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Abbrechen", systemImage: "xmark") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Speichern", systemImage: "checkmark", action: save)
-                        .fontWeight(.semibold)
+            .alert("Eintrag löschen?", isPresented: $confirmDelete) {
+                Button("Abbrechen", role: .cancel) {}
+                Button("Löschen", role: .destructive, action: deleteEntry)
+            } message: {
+                Text("RPE, Notiz und weitere Angaben zu dieser Einheit werden gelöscht.")
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                ActionBar {
+                    Button("Speichern", action: save)
+                        .buttonStyle(.primaryAction)
                 }
             }
-            .onAppear(perform: load)
+            .formDismissGuard(hasChanges: loaded && formState != initialState, discard: discard)
+            .saveFailureAlert($saveError)
+            .onAppear {
+                guard !loaded else { return }
+                load()
+                initialState = formState
+            }
         }
     }
 
@@ -242,18 +258,40 @@ struct SessionLogView: View {
     }
 
     private func painRow(_ title: String, value: Binding<Int?>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.s) {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
-                    .font(.body.weight(.medium))
+                    .font(.bodyText.weight(.medium))
                 Spacer()
                 Text(value.wrappedValue.map { "\($0) · \(QuestionCatalog.painLabel($0))" } ?? "nicht angegeben")
-                    .font(.body.weight(value.wrappedValue == nil ? .regular : .semibold))
-                    .foregroundStyle(value.wrappedValue == nil ? Color.secondary : Color.accentColor)
+                    .font(.bodyText.weight(value.wrappedValue == nil ? .regular : .semibold))
+                    .foregroundStyle(value.wrappedValue == nil ? Theme.textSecondary : Theme.primary)
             }
             ScaleSlider(range: 0...10, value: value, low: "keine", high: "stärkste vorstellbar")
         }
         .padding(.vertical, 4)
+    }
+
+    private func deleteEntry() {
+        guard let existing = draft.existing else { return }
+        context.delete(existing)
+        finish(undoOnFailure: true)
+    }
+
+    /// Closes the form once the change is stored; otherwise it stays open with a message.
+    private func finish(undoOnFailure: Bool = false) {
+        if let message = context.saveMessage(undoOnFailure: undoOnFailure) {
+            saveError = message
+            return
+        }
+        Haptics.success()
+        dismiss()
+    }
+
+    /// Also drops an entry whose saving failed before.
+    private func discard() {
+        if context.hasChanges { context.rollback() }
+        dismiss()
     }
 
     private func hideWorkout() {
@@ -262,13 +300,12 @@ struct SessionLogView: View {
         let workouts = (try? context.fetch(FetchDescriptor<HealthWorkout>(predicate: #Predicate { ids.contains($0.healthID) }))) ?? []
         for workout in workouts { workout.isHidden = true }
         if let existing = draft.existing { context.delete(existing) }
-        try? context.save()
-        dismiss()
+        finish(undoOnFailure: true)
     }
 
     private func save() {
         let end = start.addingTimeInterval(Double(durationMin) * 60)
-        let session = draft.existing ?? {
+        let session = draft.existing ?? created ?? {
             let new = CompletedSession(
                 day: draft.day,
                 start: start,
@@ -278,6 +315,7 @@ struct SessionLogView: View {
                 workoutIDs: draft.suggested?.workoutIDs ?? []
             )
             context.insert(new)
+            created = new
             return new
         }()
         session.kind = kind.rawValue
@@ -300,7 +338,6 @@ struct SessionLogView: View {
         session.note = trimmed.isEmpty ? nil : trimmed
         session.scalesVersion = SessionScales.version
         session.updatedAt = .now
-        try? context.save()
-        dismiss()
+        finish()
     }
 }

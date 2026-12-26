@@ -16,7 +16,7 @@ struct MetricDetailView: View {
             if summary.hasMultipleSources {
                 Section {
                     Label("Mehrere Quellen schreiben diesen Wert. Später nach Quelle filtern und Quellen nicht mischen.", systemImage: "square.stack.3d.up.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(StatusTone.caution.text)
                 }
             }
 
@@ -99,14 +99,14 @@ private struct MissingDaysSection: View {
         Section {
             if days.isEmpty {
                 Text("Keine Lücken")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Theme.textSecondary)
             } else {
                 ForEach(days.suffix(visibleLimit).reversed(), id: \.self) { day in
                     Text(ExplorerFormat.day(day))
                 }
                 if days.count > visibleLimit {
                     Text("und \(days.count - visibleLimit) weitere")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
         } header: {

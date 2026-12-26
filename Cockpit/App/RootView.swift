@@ -3,12 +3,12 @@ import SwiftUI
 
 enum AppTab: Hashable {
     case today
-    case load
-    case trends
-    case data
+    case training
+    case history
 }
 
-/// Tab bar: daily card, load monitoring, trends (HRV, resting HR, sleep, weight), data tools.
+/// Tab bar: today, training (plan and training mode), history (load, body values, strength).
+/// Settings sit behind the gear on "Heute".
 /// Also opens the form a tapped notification points to, from the top level, so it works on every tab.
 struct RootView: View {
     private enum RouteSheet: Identifiable {
@@ -27,28 +27,26 @@ struct RootView: View {
     @Environment(\.modelContext) private var context
     @State private var tab: AppTab = .today
     @State private var router = NotificationRouter.shared
+    @State private var launcher = WorkoutLauncher()
     @State private var routeSheet: RouteSheet?
     @Query(sort: \HealthWorkout.start) private var workouts: [HealthWorkout]
     @Query(sort: \CompletedSession.start) private var sessions: [CompletedSession]
 
     var body: some View {
         TabView(selection: $tab) {
-            DashboardView(openTab: { tab = $0 })
+            DashboardView(openTab: { tab = $0 }, launcher: launcher)
                 .tabItem { Label("Heute", systemImage: "sun.max") }
                 .tag(AppTab.today)
 
-            NavigationStack { LoadView() }
-                .tabItem { Label("Belastung", systemImage: "flame") }
-                .tag(AppTab.load)
+            TrainingView(launcher: launcher)
+                .tabItem { Label("Training", systemImage: "dumbbell") }
+                .tag(AppTab.training)
 
-            NavigationStack { TrendsView() }
-                .tabItem { Label("Trends", systemImage: "chart.xyaxis.line") }
-                .tag(AppTab.trends)
-
-            NavigationStack { DataHubView() }
-                .tabItem { Label("Daten", systemImage: "tray.full") }
-                .tag(AppTab.data)
+            HistoryView()
+                .tabItem { Label("Verlauf", systemImage: "chart.xyaxis.line") }
+                .tag(AppTab.history)
         }
+        .modifier(WorkoutHost(launcher: launcher))
         .sheet(item: $routeSheet) { sheet in
             switch sheet {
             case .checkIn(let phase, let day): CheckInView(phase: phase, day: day)
@@ -128,66 +126,5 @@ struct RootView: View {
             routeSheet = .session(SessionDraft(day: LocalDay.start(of: session.start), suggested: session, existing: log))
         }
         DiagnosticsLog.shared.add("Bogen geöffnet für \(route)")
-    }
-}
-
-/// Export, data tools and the notification check.
-private struct DataHubView: View {
-    @State private var log = DiagnosticsLog.shared
-
-    var body: some View {
-        List {
-            Section {
-                NavigationLink {
-                    ExportView()
-                } label: {
-                    Label("Export", systemImage: "square.and.arrow.up")
-                }
-            } footer: {
-                Text("Die Tages-CSV für die Trainingsplanung.")
-            }
-
-            Section {
-                NavigationLink {
-                    StoredDaysView()
-                } label: {
-                    Label("Gespeicherte Tage", systemImage: "calendar")
-                }
-                NavigationLink {
-                    HealthExplorerView()
-                } label: {
-                    Label("Health Explorer", systemImage: "stethoscope")
-                }
-                NavigationLink {
-                    PlanView()
-                } label: {
-                    Label("Trainingsplan", systemImage: "list.bullet.clipboard")
-                }
-            } footer: {
-                Text("Werte aus Apple Health prüfen, ausgeblendete Workouts wieder einblenden.")
-            }
-
-            Section {
-                Button("Test-Benachrichtigung in 5 Sekunden", systemImage: "bell.badge") {
-                    Task { await NotificationRouter.shared.sendTestNotification() }
-                }
-                if log.lines.isEmpty {
-                    Text("Noch keine Einträge")
-                        .foregroundStyle(.secondary)
-                } else {
-                    ForEach(Array(log.lines.reversed().prefix(20).enumerated()), id: \.offset) { _, line in
-                        Text(line)
-                            .font(.caption.monospaced())
-                            .textSelection(.enabled)
-                    }
-                    Button("Protokoll leeren", role: .destructive) { log.clear() }
-                }
-            } header: {
-                Text("Benachrichtigungen prüfen")
-            } footer: {
-                Text("Knopf drücken, App sofort in den Hintergrund schicken oder iPhone sperren, dann die Benachrichtigung antippen. Der Morgen-Check sollte sich öffnen.")
-            }
-        }
-        .navigationTitle("Daten")
     }
 }

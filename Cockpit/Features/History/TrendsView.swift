@@ -1,5 +1,4 @@
 import Charts
-import SwiftData
 import SwiftUI
 
 /// Metrics that can be followed over weeks and months.
@@ -36,15 +35,14 @@ enum TrendMetric: String, CaseIterable, Identifiable {
     }
 
     var systemImage: String { baseline?.systemImage ?? "scalemass.fill" }
-    var accent: Color { baseline?.accent ?? .blue }
 
     var source: String {
         switch self {
-        case .zeppHRV: "RMSSD aus der Zepp-App, eingetragen im Morgen-Check. Nicht mit dem Apple-Wert (SDNN) vergleichbar, darum mit eigener Norm."
+        case .zeppHRV: "RMSSD aus der Zepp-App, eingetragen im Morgen-Check. Nicht mit dem Apple-Wert (SDNN) vergleichbar."
         case .appleHRV: "SDNN aus Apple Health, Mittel der Messungen in der Nacht."
         case .restingHR: "Ruhepuls aus Apple Health."
         case .sleep: "Schlafdauer der Nacht vor dem Tag, aus Apple Health."
-        case .weight: "Morgens nüchtern gewogen. Einzelne Wiegungen schwanken durch Wasser und Essen um 1–2 kg, aussagekräftig ist die Linie."
+        case .weight: "Morgens nüchtern gewogen. Einzelne Wiegungen schwanken um 1–2 kg, aussagekräftig ist die Linie."
         }
     }
 
@@ -77,44 +75,20 @@ enum TrendMetric: String, CaseIterable, Identifiable {
     }
 }
 
-struct TrendsView: View {
-    @Query(sort: \DailyMetrics.day) private var days: [DailyMetrics]
-    @Query(sort: \QuestionnaireEntry.day) private var entries: [QuestionnaireEntry]
-    @Query private var exerciseLogs: [ExerciseLog]
-    @AppStorage(TrendMetric.storageKey) private var metric: TrendMetric = .zeppHRV
-
-    var body: some View {
-        ScrollView {
-            TrendsDashboard(days: days, entries: entries, today: LocalDay.logicalToday(), metric: $metric,
-                            lifts: PerformanceForm.lifts(rows: exerciseLogs.map(\.row), today: LocalDay.logicalToday()))
-                .padding(.horizontal)
-                .padding(.bottom, 24)
-        }
-        .background(Theme.screenBackground)
-        .navigationTitle("Trends")
-    }
-}
-
 /// The trends screen without SwiftData, so it can be rendered with synthetic data.
 struct TrendsDashboard: View {
     let days: [DailyMetrics]
     let entries: [QuestionnaireEntry]
     let today: Date
     @Binding var metric: TrendMetric
-    /// Main lifts for the strength card; `nil` hides it (screenshots of the body metrics only).
-    var lifts: [PerformanceForm.Lift]?
     @State var rangeDays = 90
 
     var body: some View {
         let values = metric.values(days: days, entries: entries)
-        VStack(spacing: Theme.spacing) {
+        VStack(spacing: Theme.m) {
             MetricPicker(selection: $metric)
             TrendCard(metric: metric, values: values, today: today, rangeDays: $rangeDays)
                 .id(metric)
-            InfoRow(metric: metric)
-            if let lifts {
-                PerformanceCard(lifts: lifts)
-            }
         }
     }
 }
@@ -124,33 +98,28 @@ private struct MetricPicker: View {
     @Binding var selection: TrendMetric
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: Theme.s) {
             ForEach(TrendMetric.allCases) { metric in
                 let isSelected = metric == selection
                 Button {
                     withAnimation(.snappy) { selection = metric }
                 } label: {
-                    VStack(spacing: 5) {
-                        Image(systemName: metric.systemImage)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(isSelected ? Color.white : metric.accent)
-                        Text(metric.title)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(isSelected ? Color.white : Color.primary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(isSelected ? AnyShapeStyle(metric.accent.gradient) : AnyShapeStyle(Theme.cardBackground),
-                                in: .rect(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.cardBorder, lineWidth: isSelected ? 0 : 1))
-                    .contentShape(.rect(cornerRadius: 14))
+                    Text(metric.title)
+                        .font(.detail.weight(.semibold))
+                        .foregroundStyle(isSelected ? Color.white : Theme.text)
+                        .multilineTextAlignment(.center)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, Theme.xs)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(isSelected ? Theme.primaryFill : Theme.cardBackground, in: .rect(cornerRadius: Theme.controlRadius))
+                        .overlay(RoundedRectangle(cornerRadius: Theme.controlRadius).strokeBorder(isSelected ? .clear : Theme.line, lineWidth: 1))
+                        .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
         }
+        .sensoryFeedback(.selection, trigger: selection)
     }
 }
 
@@ -178,16 +147,17 @@ private struct TrendCard: View {
         let normRange = assessment?.norm.map { BaselineCalculator.normRange($0, logScale: metric.baseline?.usesLogScale ?? false) }
         let selected = selectedDate.flatMap { date in inRange.min { abs($0.day.timeIntervalSince(date)) < abs($1.day.timeIntervalSince(date)) } }
 
-        VStack(alignment: .leading, spacing: 14) {
-            CardHeader(title: metric.title, systemImage: metric.systemImage, tint: metric.accent)
+        VStack(alignment: .leading, spacing: Theme.m) {
+            CardHeader(title: metric.title,
+                       info: metric.source + (metric.baseline == nil ? "" : " Normbereich: deine letzten 30 Tage, Median ± Streuung."))
 
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 0) {
                     BigValue(parts: metric.parts((selected ?? latest)?.value))
                         .contentTransition(.numericText())
                     Text(caption(for: selected ?? latest, isSelection: selected != nil, line: line))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 if selected == nil, let assessment {
@@ -196,7 +166,7 @@ private struct TrendCard: View {
             }
             .animation(.snappy, value: selected?.day)
 
-            SegmentedTabs(options: Self.ranges, selection: $rangeDays, compact: true)
+            SegmentedTabs(options: Self.ranges, selection: $rangeDays)
 
             if inRange.isEmpty {
                 ContentUnavailableView("Keine Werte", systemImage: metric.systemImage,
@@ -221,8 +191,8 @@ private struct TrendCard: View {
                 }
                 if metric == .weight, let change = WeightTrend.weeklyChange(inRange.map { WeightPoint(day: $0.day, kg: $0.value) }) {
                     Text("Trend \(change < 0 ? "−" : "+")\(ExplorerFormat.number(abs(change), digits: 2)) kg pro Woche")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
         }
@@ -234,7 +204,7 @@ private struct TrendCard: View {
 
     private func chart(inRange: [(day: Date, value: Double)], line: [Date: Double], normRange: ClosedRange<Double>?,
                        median: Double?, selected: (day: Date, value: Double)?) -> some View {
-        let color = metric.accent
+        let color = Theme.primary
         // Weigh-ins are a few days apart: bridge up to a week, so the trend line stays one line.
         let linePoints = ChartSeries.points(days: chartDays, values: line, maxGap: metric == .weight ? 7 : 0)
         let showDaily = rangeDays <= 90
@@ -305,24 +275,24 @@ private struct TrendCard: View {
     }
 
     private func legend(hasNorm: Bool) -> some View {
-        HStack(spacing: 14) {
-            HStack(spacing: 5) {
-                Circle().fill(metric.accent.opacity(0.4)).frame(width: 7, height: 7)
+        HStack(spacing: Theme.m) {
+            HStack(spacing: Theme.xs) {
+                Circle().fill(Theme.primary.opacity(0.4)).frame(width: 7, height: 7)
                 Text(metric == .weight ? "Wiegung" : "Tageswert")
             }
-            HStack(spacing: 5) {
-                Capsule().fill(metric.accent).frame(width: 14, height: 3)
+            HStack(spacing: Theme.xs) {
+                Capsule().fill(Theme.primary).frame(width: 14, height: 3)
                 Text(metric.lineTitle)
             }
             if hasNorm {
-                HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 2).fill(metric.accent.opacity(0.18)).frame(width: 12, height: 9)
+                HStack(spacing: Theme.xs) {
+                    RoundedRectangle(cornerRadius: 2).fill(Theme.primary.opacity(0.18)).frame(width: 12, height: 9)
                     Text("Normbereich")
                 }
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.detail)
+        .foregroundStyle(Theme.textSecondary)
     }
 
     // MARK: Helpers
@@ -371,27 +341,11 @@ private struct TrendCard: View {
     private func chip(_ assessment: MetricAssessment) -> some View {
         switch assessment.status {
         case .available(let deviation):
-            StatusChip(text: deviation.band.shortTitle, tint: assessment.impact?.tint ?? .gray)
+            StatusText(text: deviation.band.shortTitle, tone: assessment.impact?.tone ?? .neutral)
         case .insufficientData:
-            StatusChip(text: "Norm im Aufbau", tint: .gray)
+            StatusText(text: "Norm im Aufbau", tone: .neutral)
         case .missingValue:
             EmptyView()
         }
-    }
-}
-
-private struct InfoRow: View {
-    let metric: TrendMetric
-
-    var body: some View {
-        Label {
-            Text(metric.source + (metric.baseline == nil ? "" : " Normbereich: deine letzten 30 Tage (Median ± Streuung)."))
-                .fixedSize(horizontal: false, vertical: true)
-        } icon: {
-            Image(systemName: "info.circle")
-        }
-        .font(.footnote)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 4)
     }
 }

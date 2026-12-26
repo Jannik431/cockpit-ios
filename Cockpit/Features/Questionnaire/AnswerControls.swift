@@ -4,24 +4,22 @@ import SwiftUI
 struct OptionButtons: View {
     let options: [String]
     @Binding var selection: Int?
-    var compact = false
 
     var body: some View {
-        HStack(spacing: compact ? 4 : 6) {
+        HStack(spacing: Theme.xs) {
             ForEach(options.indices, id: \.self) { index in
                 let selected = selection == index
                 Button {
                     selection = selected ? nil : index
                 } label: {
                     Text(options[index])
-                        .font(compact ? .footnote.weight(.medium) : .subheadline.weight(.medium))
-                        .monospacedDigit()
+                        .font(.bodyText.weight(.medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .frame(maxWidth: .infinity, minHeight: compact ? 32 : 38)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .background(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                                    in: .rect(cornerRadius: compact ? 8 : 10))
+                        .frame(maxWidth: .infinity, minHeight: Theme.touch)
+                        .foregroundStyle(selected ? Color.white : Theme.text)
+                        .background(selected ? Theme.primaryFill : Theme.control,
+                                    in: .rect(cornerRadius: Theme.controlRadius))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -36,20 +34,20 @@ struct ChoiceGrid: View {
     @Binding var selection: Int?
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.s)], spacing: Theme.s) {
             ForEach(options.indices, id: \.self) { index in
                 let selected = selection == index
                 Button {
                     selection = selected ? nil : index
                 } label: {
                     Text(options[index])
-                        .font(.subheadline.weight(.medium))
+                        .font(.bodyText.weight(.medium))
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity, minHeight: 38)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
-                        .background(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                                    in: .rect(cornerRadius: 10))
+                        .frame(maxWidth: .infinity, minHeight: Theme.touch)
+                        .foregroundStyle(selected ? Color.white : Theme.text)
+                        .background(selected ? Theme.primaryFill : Theme.control,
+                                    in: .rect(cornerRadius: Theme.controlRadius))
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -66,28 +64,28 @@ struct MultiChoiceButtons: View {
 
     var body: some View {
         // Two equal columns, same font size for every option (no shrinking of long words), left-aligned.
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Theme.s), GridItem(.flexible(), spacing: Theme.s)], spacing: Theme.s) {
             ForEach(options.indices, id: \.self) { index in
                 let selected = selection.contains(index)
                 Button {
                     if selected { selection.remove(index) } else { selection.insert(index) }
                 } label: {
-                    HStack(spacing: 8) {
+                    HStack(spacing: Theme.s) {
                         Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                            .font(.body)
-                            .foregroundStyle(selected ? Color.white : Color.secondary)
+                            .font(.bodyText)
+                            .foregroundStyle(selected ? Color.white : Theme.textSecondary)
                         Text(options[index])
-                            .font(.subheadline.weight(.medium))
+                            .font(.bodyText.weight(.medium))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 12)
-                    .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
-                    .foregroundStyle(selected ? Color.white : Color.primary)
-                    .background(selected ? Color.accentColor : Color(uiColor: .tertiarySystemFill),
-                                in: .rect(cornerRadius: 10))
+                    .frame(maxWidth: .infinity, minHeight: Theme.touch, alignment: .leading)
+                    .foregroundStyle(selected ? Color.white : Theme.text)
+                    .background(selected ? Theme.primaryFill : Theme.control,
+                                in: .rect(cornerRadius: Theme.controlRadius))
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -109,7 +107,7 @@ struct ScaleSlider: View {
     private let thumbInset: CGFloat = 14
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: Theme.xs) {
             GeometryReader { geometry in
                 let width = geometry.size.width
                 ZStack(alignment: .topLeading) {
@@ -130,9 +128,8 @@ struct ScaleSlider: View {
 
                     ForEach(Array(range), id: \.self) { step in
                         Text("\(step)")
-                            .font(.caption2.weight(step == value ? .bold : .regular))
-                            .monospacedDigit()
-                            .foregroundStyle(step == value ? Color.primary : Color.secondary)
+                            .font(.detail.weight(step == value ? .bold : .regular))
+                            .foregroundStyle(step == value ? Theme.text : Theme.textSecondary)
                             .position(x: position(of: step, width: width), y: 42)
                             .onTapGesture { value = step }
                     }
@@ -145,8 +142,8 @@ struct ScaleSlider: View {
                 Spacer()
                 Text(high)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            .font(.detail)
+            .foregroundStyle(Theme.textSecondary)
         }
         .sensoryFeedback(.selection, trigger: value)
         .accessibilityElement()
@@ -179,27 +176,26 @@ struct QuestionRow: View {
     @Binding var answer: AnswerValue?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Theme.s) {
             HStack(alignment: .firstTextBaseline) {
                 Text(question.title)
-                    .font(.body.weight(.medium))
+                    .font(.bodyText.weight(.medium))
                 Spacer()
                 if let valueText {
                     Text(valueText)
-                        .font(.body.weight(.semibold))
-                        .monospacedDigit()
-                        .foregroundStyle(Color.accentColor)
+                        .font(.cardTitle)
+                        .foregroundStyle(Theme.primary)
                 } else if question.optional {
                     Text("optional")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
             control
             if let hint = question.hint {
                 Text(hint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
             }
         }
         .padding(.vertical, 4)
@@ -265,9 +261,9 @@ private struct NumberField: View {
         HStack {
             TextField("–", text: $text)
                 .keyboardType(.decimalPad)
-                .font(.title3.monospacedDigit())
+                .font(.cardTitle)
             Text(unit)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Theme.textSecondary)
         }
         .onAppear {
             text = answer?.doubleValue.map { ExplorerFormat.number($0) } ?? ""
@@ -281,9 +277,9 @@ private struct NumberField: View {
             }
         }
         if !text.isEmpty, answer == nil {
-            Text("Bitte einen Wert zwischen \(ExplorerFormat.number(range.lowerBound)) und \(ExplorerFormat.number(range.upperBound)) \(unit) eingeben.")
-                .font(.caption)
-                .foregroundStyle(.orange)
+            Text("Wert zwischen \(ExplorerFormat.number(range.lowerBound)) und \(ExplorerFormat.number(range.upperBound)) \(unit) eingeben.")
+                .font(.detail)
+                .foregroundStyle(StatusTone.caution.text)
         }
     }
 }
@@ -310,27 +306,19 @@ private struct CountControl: View {
         ))
 
         if let value = answer?.intValue, value > range.lowerBound {
-            HStack(spacing: 16) {
-                stepButton("minus", enabled: value > range.lowerBound + 1) { answer = .int(value - 1) }
+            HStack(spacing: Theme.l) {
+                RoundButton(systemImage: "minus") { answer = .int(value - 1) }
+                    .disabled(value <= range.lowerBound + 1)
+                    .opacity(value <= range.lowerBound + 1 ? 0.4 : 1)
                 Text("\(value) \(value == 1 ? one : many)")
-                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .font(.cardTitle)
                     .frame(maxWidth: .infinity)
-                stepButton("plus", enabled: value < range.upperBound) { answer = .int(value + 1) }
+                RoundButton(systemImage: "plus") { answer = .int(value + 1) }
+                    .disabled(value >= range.upperBound)
+                    .opacity(value >= range.upperBound ? 0.4 : 1)
             }
             .padding(.top, 4)
         }
-    }
-
-    private func stepButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body.weight(.semibold))
-                .frame(width: 44, height: 44)
-                .background(Color(uiColor: .tertiarySystemFill), in: .circle)
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.4)
     }
 }
 

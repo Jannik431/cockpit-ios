@@ -1,20 +1,92 @@
 import SwiftUI
 
-/// Visual language of the app.
-/// Deviations are coloured by their likely effect (`Impact`): green, yellow, orange.
-enum Theme {
+/// Design tokens (docs/design-system.md): one primary colour, neutral surfaces, three status tones,
+/// a 4 pt grid, three radii and four text sizes. Views use these names, never raw system colours.
+nonisolated enum Theme {
+    // MARK: Surfaces and text
     static let screenBackground = Color(uiColor: .systemGroupedBackground)
     static let cardBackground = Color(uiColor: .secondarySystemGroupedBackground)
-    /// Thin outline that separates cards from the background, mostly visible in dark mode.
-    static let cardBorder = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.07) : UIColor(white: 0, alpha: 0.04) })
-    /// Background of the selected segment in `SegmentedTabs`.
-    static let selectedSegment = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? .systemGray3 : .white })
-    static let cardRadius: CGFloat = 22
-    static let cardPadding: CGFloat = 16
-    static let spacing: CGFloat = 14
-    /// Large numbers use the rounded system font everywhere.
-    static func number(_ style: Font.TextStyle, weight: Font.Weight = .semibold) -> Font {
-        .system(style, design: .rounded, weight: weight)
+    /// Hairline that separates cards from the background (instead of shadows).
+    static let line = Color(light: 0xE3E3E9, dark: 0x333337)
+    /// Unselected controls, badges and set rows.
+    static let control = Color(light: 0xF0F0F4, dark: 0x2C2C2F)
+    /// Badges and segmented controls, visible on cards and on the screen background.
+    static let inset = Color(light: 0xE6E6EC, dark: 0x2C2C2F)
+    /// Empty part of bars and segments.
+    static let track = Color(light: 0xDCDCE3, dark: 0x3A3A3F)
+    static let text = Color(light: 0x1C1C1E, dark: 0xF5F5F7)
+    static let textSecondary = Color(light: 0x5B5B63, dark: 0xA9A9B2)
+
+    // MARK: Actions
+    /// Links, selection, icons. Same values as the AccentColor asset.
+    static let primary = Color(light: 0x0A5BC4, dark: 0x6CB0FF)
+    /// Filled buttons and selected options with white text.
+    static let primaryFill = Color(light: 0x0A5BC4, dark: 0x1F6FDB)
+
+    // MARK: Data series
+    static let series1 = primary
+    static let series2 = Color(light: 0x6E7F99, dark: 0x8493AD)
+    static let series3 = Color(light: 0x39424F, dark: 0xD3DAE4)
+
+    // MARK: Spacing and shape
+    static let xs: CGFloat = 4
+    static let s: CGFloat = 8
+    static let m: CGFloat = 12
+    static let l: CGFloat = 16
+    static let xl: CGFloat = 24
+    static let xxl: CGFloat = 32
+    static let cardRadius: CGFloat = 16
+    static let controlRadius: CGFloat = 12
+    static let badgeRadius: CGFloat = 8
+    /// Smallest tappable height and width.
+    static let touch: CGFloat = 44
+}
+
+nonisolated extension Color {
+    init(light: UInt32, dark: UInt32) {
+        self.init(uiColor: UIColor { traits in
+            let hex = traits.userInterfaceStyle == .dark ? dark : light
+            return UIColor(red: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
+    }
+}
+
+/// The four text sizes. All follow Dynamic Type and use digits of equal width.
+extension Font {
+    /// 28 pt: key figures and card statements.
+    static let metric = Font.title.bold().monospacedDigit()
+    /// 17 pt: card titles and buttons.
+    static let cardTitle = Font.headline.monospacedDigit()
+    /// 15 pt: content.
+    static let bodyText = Font.subheadline.monospacedDigit()
+    /// 13 pt: supporting text.
+    static let detail = Font.footnote.monospacedDigit()
+}
+
+/// Meaning of a state. Red is reserved for real stops (red light, ill, error).
+/// Never the only carrier of information: the text always says it as well.
+nonisolated enum StatusTone: Sendable {
+    case good, caution, critical, neutral
+
+    /// Text colour, at least 4.5 : 1 on cards and on the screen background.
+    var text: Color {
+        switch self {
+        case .good: Color(light: 0x1B7A35, dark: 0x4FD071)
+        case .caution: Color(light: 0x8A5A00, dark: 0xF2B84B)
+        case .critical: Color(light: 0xB9271F, dark: 0xFF8A80)
+        case .neutral: Theme.textSecondary
+        }
+    }
+
+    /// Dots, bars and icons, at least 3 : 1.
+    var mark: Color {
+        switch self {
+        case .good: Color(light: 0x2A9148, dark: 0x4FD071)
+        case .caution: Color(light: 0xB87900, dark: 0xF2B84B)
+        case .critical: Color(light: 0xD03B30, dark: 0xFF6F64)
+        case .neutral: Theme.series2
+        }
     }
 }
 
@@ -24,14 +96,6 @@ extension BaselineMetric {
         case .sleep: "bed.double.fill"
         case .hrv, .zeppRMSSD: "waveform.path.ecg"
         case .restingHR: "heart.fill"
-        }
-    }
-
-    var accent: Color {
-        switch self {
-        case .sleep: .indigo
-        case .hrv, .zeppRMSSD: .teal
-        case .restingHR: .pink
         }
     }
 
@@ -47,12 +111,29 @@ extension BaselineMetric {
 }
 
 extension Impact {
-    var tint: Color {
+    var tone: StatusTone {
         switch self {
-        case .good: .green
-        case .caution: .yellow
-        case .warning: .orange
-        case .unknown: .gray
+        case .good: .good
+        case .caution, .warning: .caution
+        case .unknown: .neutral
+        }
+    }
+}
+
+extension PainLight {
+    var tone: StatusTone {
+        switch self {
+        case .green: .good
+        case .yellow: .caution
+        case .red: .critical
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .green: "Grün"
+        case .yellow: "Gelb"
+        case .red: "Rot"
         }
     }
 }
@@ -69,14 +150,14 @@ extension SleepStage {
         }
     }
 
+    /// Steps of one blue, deeper sleep is stronger; awake is neutral.
     var color: Color {
         switch self {
-        case .awake: Color(red: 1.0, green: 0.48, blue: 0.40)
-        case .asleepREM: Color(red: 0.35, green: 0.78, blue: 0.98)
-        case .asleepCore: Color(red: 0.22, green: 0.47, blue: 0.96)
-        case .asleepUnspecified: Color(red: 0.40, green: 0.55, blue: 0.85)
-        case .asleepDeep: Color(red: 0.37, green: 0.24, blue: 0.75)
-        case .inBed: .gray
+        case .awake: Theme.series2
+        case .asleepREM: Color(light: 0x6BA5EE, dark: 0xA9CFFF)
+        case .asleepCore, .asleepUnspecified: Color(light: 0x2F78D8, dark: 0x5C9BEF)
+        case .asleepDeep: Color(light: 0x0B3F86, dark: 0x3A6FC0)
+        case .inBed: Theme.track
         }
     }
 
@@ -95,12 +176,12 @@ extension SleepStage {
 extension DeviationBand {
     var shortTitle: String {
         switch self {
-        case .withinNorm: "Normbereich"
-        case .slightlyBelow: "leicht darunter"
-        case .slightlyAbove: "leicht darüber"
-        case .clearlyBelow: "deutlich darunter"
-        case .clearlyAbove: "deutlich darüber"
-        case .undetermined: "keine Streuung"
+        case .withinNorm: "Im Normbereich"
+        case .slightlyBelow: "Leicht darunter"
+        case .slightlyAbove: "Leicht darüber"
+        case .clearlyBelow: "Deutlich darunter"
+        case .clearlyAbove: "Deutlich darüber"
+        case .undetermined: "Keine Streuung"
         }
     }
 }
@@ -114,12 +195,12 @@ extension SessionKind {
         }
     }
 
-    /// Series colour in load charts; deliberately not green/yellow/orange, which mean "impact".
-    var tint: Color {
+    /// Series colour in load charts; deliberately none of the status tones.
+    var series: Color {
         switch self {
-        case .gym: .indigo
-        case .handball: .cyan
-        case .other: .pink
+        case .gym: Theme.series1
+        case .handball: Theme.series2
+        case .other: Theme.series3
         }
     }
 }
@@ -136,23 +217,18 @@ extension LoadZone {
 
     var explanation: String {
         switch self {
-        case .low:
-            "Die letzten 7 Tage liegen deutlich unter deinem 4-Wochen-Schnitt. Kurz ist das Erholung, auf Dauer sinkt die Belastbarkeit."
-        case .optimal:
-            "Die letzten 7 Tage passen zu dem, was du aus den letzten 4 Wochen gewohnt bist."
-        case .elevated:
-            "Die letzten 7 Tage liegen spürbar über deinem Schnitt. Knie und Schulter gut im Blick behalten."
-        case .high:
-            "Deutlich mehr als gewohnt. Große Sprünge gelten als Verletzungsrisiko, die nächsten Tage eher dosieren."
+        case .low: "Kurz erholsam, auf Dauer sinkt die Belastbarkeit."
+        case .optimal: "Passt zu den letzten 4 Wochen."
+        case .elevated: "Knie und Schulter im Blick behalten."
+        case .high: "Die nächsten Tage dosieren."
         }
     }
 
-    var tint: Color {
+    var tone: StatusTone {
         switch self {
-        case .low: .blue
-        case .optimal: .green
-        case .elevated: .yellow
-        case .high: .orange
+        case .low: .neutral
+        case .optimal: .good
+        case .elevated, .high: .caution
         }
     }
 }
@@ -160,12 +236,12 @@ extension LoadZone {
 struct CardStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
-            .padding(Theme.cardPadding)
+            .padding(Theme.l)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.cardBackground, in: .rect(cornerRadius: Theme.cardRadius))
             .overlay {
                 RoundedRectangle(cornerRadius: Theme.cardRadius)
-                    .strokeBorder(Theme.cardBorder, lineWidth: 1)
+                    .strokeBorder(Theme.line, lineWidth: 1)
             }
     }
 }
@@ -176,22 +252,30 @@ extension View {
     }
 }
 
-/// Small capsule with a coloured dot, e.g. "● Normbereich".
-struct StatusChip: View {
+/// Short state in words, e.g. "Leicht darunter".
+struct StatusText: View {
     let text: String
-    let tint: Color
+    let tone: StatusTone
 
     var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(tint)
-                .frame(width: 7, height: 7)
-            Text(text)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.primary)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .background(tint.opacity(0.16), in: .capsule)
+        Text(text.capitalizedFirst)
+            .font(.detail.weight(.semibold))
+            .foregroundStyle(tone.text)
+            .multilineTextAlignment(.trailing)
     }
+}
+
+extension String {
+    /// "erledigt" → "Erledigt"; keeps the rest (unlike `capitalized`).
+    var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+
+    /// Breaks "2 × 3–5 · 120 kg · Pause 3 min" only at the dots, never between a number and its unit.
+    var unitsKeptTogether: String {
+        components(separatedBy: " · ").map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }.joined(separator: " · ")
+    }
+}
+
+extension EnvironmentValues {
+    /// Set by the screenshot tests: `ImageRenderer` cannot draw menus.
+    @Entry var isRenderedOffscreen = false
 }

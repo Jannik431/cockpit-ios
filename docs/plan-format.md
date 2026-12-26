@@ -12,7 +12,7 @@ Status: **Entwurf zur Abstimmung**, noch nicht umgesetzt. Alle Werte in den Beis
 
 Jede Datei hat genau **einen Schreiber**. Es gibt keine Zwei-Wege-Synchronisation. Alle Dateien liegen im selben Cloud-Ordner.
 
-**Jeder Plan ist eine neue Datei, die der Nutzer einmal lädt.** Die Planung kann über ihren Drive-Zugang Dateien nur anlegen, nicht überschreiben. Sie legt deshalb bei jeder Planung eine neue Datei `plan_<JJJJ-MM-TT>T<HHMM>.json` an (Zeitpunkt der Planung, lokale Zeit). Die App kann auf dem iPhone keinen Google-Drive-Ordner verknüpfen, nur einzelne Dateien öffnen. Der Nutzer lädt die neue Datei deshalb über „Daten → Trainingsplan → Plan laden“. Die App behält eine lokale Kopie, damit der Plan auch ohne Netz verfügbar ist; die zuletzt geladene Datei ist der aktuelle Plan, frühere Kopien bleiben als Historie. Phasenplanung, Ziele und Begründungen bleiben im Übergabe-Dokument der Planung, nicht in der App.
+**Jeder Plan ist eine neue Datei, die der Nutzer einmal lädt.** Die Planung kann über ihren Drive-Zugang Dateien nur anlegen, nicht überschreiben. Sie legt deshalb bei jeder Planung eine neue Datei `plan_<JJJJ-MM-TT>T<HHMM>.json` an (Zeitpunkt der Planung, lokale Zeit). Die App kann auf dem iPhone keinen Google-Drive-Ordner verknüpfen, nur einzelne Dateien öffnen. Der Nutzer lädt die neue Datei deshalb über „Training → Plan laden“. Die App behält eine lokale Kopie, damit der Plan auch ohne Netz verfügbar ist; die zuletzt geladene Datei ist der aktuelle Plan, frühere Kopien bleiben als Historie. Phasenplanung, Ziele und Begründungen bleiben im Übergabe-Dokument der Planung, nicht in der App.
 
 ## Plan-Datei (`plan_*.json`)
 
