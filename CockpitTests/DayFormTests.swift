@@ -61,9 +61,23 @@ struct DayFormTests {
         #expect(form?.signals.first?.text == "Stress 5 (sonst 2)")
 
         // Without enough history only the worst two values of a scale count.
-        #expect(assess(["energy": 3], history: false)?.level == .ready)
-        #expect(assess(["energy": 2], history: false)?.signals.first?.strength == .slight)
-        #expect(assess(["energy": 1], history: false)?.signals.first?.strength == .clear)
+        func firstDay(energy: Int) -> DayForm? { assess(["energy": energy, "sleep_quality": 4, "stress_level": 4], history: false) }
+        #expect(firstDay(energy: 3)?.level == .ready)
+        #expect(firstDay(energy: 2)?.signals.first?.strength == .slight)
+        #expect(firstDay(energy: 1)?.signals.first?.strength == .clear)
+    }
+
+    @Test func needsThreeFeelings() {
+        #expect(assess(["energy": 6]) == nil)
+        #expect(assess(["energy": 5, "stress_level": 2, "illness": 0, "pain_knee_right_morning": 0]) == nil)   // only two feelings
+        #expect(assess(["energy": 5, "stress_level": 2, "sleep_quality": 5])?.level == .ready)
+        #expect(DayFormCalculator.missingFeelings(in: ["energy": 5, "illness": 0]) == 2)
+        #expect(DayFormCalculator.missingFeelings(in: usual) == 0)
+
+        // A hard stop is never hidden by missing answers.
+        #expect(assess(["illness": 2])?.level == .rest)
+        #expect(assess(["energy": 5], knee: .red)?.level == .rest)
+        #expect(assess(["illness": 1]) == nil)
     }
 
     @Test func bodyJointsAndLoadAddSignals() {

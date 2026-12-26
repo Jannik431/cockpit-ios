@@ -3,8 +3,10 @@ import SwiftUI
 /// "Tagesform": level in words, a short hint and four segments (full = ready).
 /// The reasons are one line, tapping lists them.
 struct DayFormCard: View {
-    /// `nil` until the morning check is saved.
+    /// `nil` until the morning check has enough answers.
     let form: DayForm?
+    /// Answers still needed in a saved morning check, `nil` without one.
+    var missingAnswers: Int?
     @State private var isExpanded = false
 
     var body: some View {
@@ -16,7 +18,7 @@ struct DayFormCard: View {
                 Text(form?.level.title ?? "Noch offen")
                     .font(.metric)
                     .foregroundStyle(form?.level.tone.text ?? Theme.textSecondary)
-                Text(form?.level.hint ?? "Kommt mit dem Morgen-Check.")
+                Text(form?.level.hint ?? openHint)
                     .font(.bodyText)
                     .foregroundStyle(Theme.text)
                     .fixedSize(horizontal: false, vertical: true)
@@ -29,6 +31,11 @@ struct DayFormCard: View {
             if let form, !form.signals.isEmpty { reasons(form) }
         }
         .card()
+    }
+
+    private var openHint: String {
+        guard let missingAnswers, missingAnswers > 0 else { return "Kommt mit dem Morgen-Check." }
+        return "Noch \(missingAnswers) \(missingAnswers == 1 ? "Antwort" : "Antworten") unter „Befinden“ im Morgen-Check."
     }
 
     private func reasons(_ form: DayForm) -> some View {

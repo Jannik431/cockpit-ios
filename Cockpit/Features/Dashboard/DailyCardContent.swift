@@ -57,7 +57,7 @@ struct DailyCardContent: View {
         }
     }
 
-    /// Morning readiness from the check-in, body values, joint lights and load (nil until the morning check).
+    /// Morning readiness from the check-in, body values, joint lights and load (nil until the morning check has enough answers).
     private var dayForm: DayForm? {
         let calendar = Calendar.current
         guard let first = calendar.date(byAdding: .day, value: -DayFormCalculator.historyDays, to: shownDay) else { return nil }
@@ -82,6 +82,12 @@ struct DailyCardContent: View {
         }
         return DayFormCalculator.assess(on: shownDay, morning: morning, body: body, knee: readiness.kneeLight,
                                         shoulder: readiness.shoulderLight, loadRatio: ratio)
+    }
+
+    /// Feelings still missing in the saved morning check of the shown day.
+    private var missingFeelings: Int? {
+        entries.first { $0.phase == CheckInPhase.morning.rawValue && $0.day == shownDay }
+            .map { DayFormCalculator.missingFeelings(in: $0.answers.compactMapValues(\.intValue)) }
     }
 
     /// Finished sessions of the plan week.
@@ -141,7 +147,7 @@ struct DailyCardContent: View {
                 ExpiryCard(expiresAt: appExpiresAt)
             }
 
-            DayFormCard(form: dayForm)
+            DayFormCard(form: dayForm, missingAnswers: missingFeelings)
 
             if let plan {
                 PlanTodayCard(

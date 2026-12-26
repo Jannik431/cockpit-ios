@@ -50,6 +50,8 @@ nonisolated enum DayFormCalculator {
     /// Days before today for the personal norm of the check-in answers.
     static let historyDays = 28
     static let minimumHistory = 7
+    /// Feelings that must be answered today: a single answer must not read as "ready".
+    static let minimumFeelings = 3
     /// Points from which the level drops (draft, see docs).
     static let normalFrom = 1
     static let easyFrom = 3
@@ -76,7 +78,8 @@ nonisolated enum DayFormCalculator {
     ///   - morning: integer answers of the morning check per day (1–7 scales, `illness` 0–2).
     ///   - body: assessments of sleep, resting HR and HRV against the personal norm.
     ///   - loadRatio: load of the last 7 days (up to yesterday) against the weekly mean of the last 28 days.
-    /// - Returns: `nil` while today's morning check is missing.
+    /// - Returns: `nil` while today's morning check is missing or has fewer than `minimumFeelings` feelings.
+    ///   Hard stops (ill, red light) show with any answer.
     static func assess(on day: Date, morning: [Date: [String: Int]], body: [MetricAssessment], knee: PainLight?,
                        shoulder: PainLight?, loadRatio: Double?, calendar: Calendar = .current) -> DayForm? {
         let day = LocalDay.start(of: day, calendar: calendar)
@@ -124,11 +127,18 @@ nonisolated enum DayFormCalculator {
         case normalFrom...: .normal
         default: .ready
         }
-        // Hard stops regardless of the other signals.
-        if illness >= 2 || knee == .red || shoulder == .red { level = .rest }
+        // Hard stops regardless of the other signals and of missing answers.
+        let isHardStop = illness >= 2 || knee == .red || shoulder == .red
+        guard isHardStop || missingFeelings(in: today) == 0 else { return nil }
+        if isHardStop { level = .rest }
         if illness == 1 { level = max(level, .easy) }
 
         return DayForm(level: level, signals: signals, points: points)
+    }
+
+    /// How many more feelings need an answer before the level shows.
+    static func missingFeelings(in answers: [String: Int]) -> Int {
+        max(minimumFeelings - feelings.filter { answers[$0.id] != nil }.count, 0)
     }
 
     /// Worse than the personal median by 2 points (slight) or 3 points (clear); the worst end of the scale
