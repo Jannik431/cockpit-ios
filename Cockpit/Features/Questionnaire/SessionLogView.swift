@@ -23,6 +23,8 @@ struct SessionLogView: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var kind: SessionKind = .gym
+    /// How the unit was found; `nil` once it was changed by hand or for saved entries.
+    @State private var match: SessionMatch.Result?
     @State private var planUnit: String?
     @State private var start = Date.now
     @State private var durationMin = 60
@@ -57,22 +59,11 @@ struct SessionLogView: View {
         NavigationStack {
             Form {
                 Section {
-                    ChoiceGrid(options: SessionScales.planUnits, selection: Binding(
-                        get: { planUnit.flatMap { SessionScales.planUnits.firstIndex(of: $0) } },
-                        set: { index in selectPlanUnit(index.map { SessionScales.planUnits[$0] }) }
-                    ))
-                    if fromHealth {
-                        LabeledContent("Zeit", value: MetricsFormat.timeRange(start, start.addingTimeInterval(Double(durationMin) * 60)))
-                    } else {
+                    unitRow
+                    if !fromHealth {
                         DatePicker("Beginn", selection: $start, displayedComponents: .hourAndMinute)
                     }
                     Stepper("Dauer: \(durationMin) min", value: $durationMin, in: 5...300, step: 5)
-                } header: {
-                    Text("Einheit laut Plan")
-                } footer: {
-                    if planUnit == nil {
-                        Text("Erkannt: \(kind.title). Einheit aus dem Plan wählen.")
-                    }
                 }
 
                 Section {
@@ -81,7 +72,7 @@ struct SessionLogView: View {
                             Text("Session-RPE")
                                 .font(.bodyText.weight(.medium))
                             Spacer()
-                            Text(rpe.map { "\($0) · \(SessionScales.rpeLabel($0))" } ?? "nicht angegeben")
+                            Text(rpe.map { "\($0) · \(SessionScales.rpeLabel($0))" } ?? "Offen")
                                 .font(.bodyText.weight(rpe == nil ? .regular : .semibold))
                                 .foregroundStyle(rpe == nil ? Theme.textSecondary : Theme.primary)
                         }
@@ -92,7 +83,7 @@ struct SessionLogView: View {
                     Text("Wie anstrengend war es?")
                         .textCase(nil)
                 } footer: {
-                    Text("Am besten 30 Minuten nach dem Training. Last = RPE × Dauer\(rpe.map { ": \($0 * durationMin)" } ?? "").")
+                    SectionNote("Am besten 30 Minuten nach dem Training. Last = RPE × Dauer\(rpe.map { ": \($0 * durationMin)" } ?? "").")
                 }
 
                 Section {
@@ -130,7 +121,7 @@ struct SessionLogView: View {
                     Section("Handball") {
                         if matchIndex == 1 {
                             Stepper(value: Binding(get: { minutesPlayed ?? 0 }, set: { minutesPlayed = $0 }), in: 0...120, step: 5) {
-                                LabeledContent("Spielminuten", value: minutesPlayed.map { "\($0) min" } ?? "nicht angegeben")
+                                LabeledContent("Spielminuten", value: minutesPlayed.map { "\($0) min" } ?? "Offen")
                             }
                             if minutesPlayed == nil {
                                 HintRow(text: "Spielminuten fehlen noch.", tone: .caution)
@@ -163,6 +154,7 @@ struct SessionLogView: View {
                     }
                 }
             }
+            .listDesign()
             .alert("Workout ausblenden?", isPresented: $confirmHide) {
                 Button("Abbrechen", role: .cancel) {}
                 Button("Ausblenden", role: .destructive, action: hideWorkout)
@@ -214,12 +206,7 @@ struct SessionLogView: View {
             note = existing.note ?? ""
         } else if let suggested = draft.suggested {
             kind = suggested.kind
-            // The plan of the day knows the unit; without a plan only handball is detected reliably.
-            if let unit = plannedUnit(kind: suggested.kind) {
-                selectPlanUnit(unit)
-            } else if suggested.kind == .handball {
-                selectPlanUnit("Handball")
-            }
+            assignUnit(kind: suggested.kind, start: suggested.start, end: suggested.end)
             start = suggested.start
             durationMin = max(5, Int(suggested.activeMinutes.rounded()))
         } else if let manual = draft.manual {
@@ -227,22 +214,76 @@ struct SessionLogView: View {
             start = manual.start
             durationMin = manual.durationMin
         } else if Calendar.current.isDate(draft.day, inSameDayAs: .now) {
-            if let unit = plannedUnit(kind: nil) { selectPlanUnit(unit) }
             let now = Date.now
             let rounded = Calendar.current.date(bySetting: .second, value: 0, of: now) ?? now
             start = rounded.addingTimeInterval(-3600)
+            assignUnit(kind: nil, start: start, end: now)
         } else {
             // A past day: default to the evening of that day.
             start = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: draft.day) ?? draft.day
+            assignUnit(kind: nil, start: start, end: start.addingTimeInterval(3600))
         }
     }
 
-    /// Unit of a planned session on this day that has not been logged yet, if a plan is loaded.
-    private func plannedUnit(kind: SessionKind?) -> String? {
+    /// Finds the unit from the exercises ticked off in the app, otherwise from the plan of the day.
+    private func assignUnit(kind recorded: SessionKind?, start: Date, end: Date) {
         let day = draft.day
+        let exercises = (try? context.fetch(FetchDescriptor<ExerciseLog>(predicate: #Predicate { $0.day == day }))) ?? []
         let logs = (try? context.fetch(FetchDescriptor<CompletedSession>(predicate: #Predicate { $0.day == day }))) ?? []
-        return PlanEvaluation.suggestedUnit(on: day, kind: kind, plan: PlanStore.shared.currentDocument,
-                                            loggedUnits: TrainingData.loggedUnits(logs).map(\.unit))
+        let loggedUnits = TrainingData.loggedUnits(logs).map(\.unit)
+        match = SessionMatch.match(
+            kind: recorded ?? .gym, start: start, end: end,
+            entries: exercises.map { SessionMatch.Entry(unit: $0.planUnit, sessionID: $0.sessionID, enteredAt: $0.createdAt) },
+            loggedUnits: loggedUnits,
+            planned: PlanEvaluation.suggestedUnit(on: day, kind: recorded, plan: PlanStore.shared.currentDocument, loggedUnits: loggedUnits)
+        )
+        if let match { selectPlanUnit(match.unit) }
+    }
+
+    // MARK: Unit
+
+    /// What was trained, found by the app; the menu corrects it if needed.
+    private var unitRow: some View {
+        HStack(spacing: Theme.m) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(unitTitle)
+                    .font(.cardTitle)
+                    .foregroundStyle(Theme.text)
+                Text(unitDetail)
+                    .font(.detail)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: Theme.s)
+            Menu(planUnit == nil ? "Wählen" : "Ändern") {
+                Picker("Einheit", selection: Binding(get: { planUnit }, set: { unit in
+                    match = nil
+                    selectPlanUnit(unit)
+                })) {
+                    ForEach(SessionScales.planUnits, id: \.self) { Text(SessionScales.unitTitle($0)).tag(String?.some($0)) }
+                }
+            }
+            .font(.bodyText.weight(.semibold))
+            .frame(minHeight: Theme.touch)
+        }
+    }
+
+    private var unitTitle: String {
+        if let id = match?.sessionID,
+           let session = PlanStore.shared.currentDocument?.weeks.flatMap(\.sessions).first(where: { $0.id == id }) {
+            return session.title
+        }
+        return planUnit.map(SessionScales.unitTitle) ?? kind.title
+    }
+
+    private var unitDetail: String {
+        let time = fromHealth ? MetricsFormat.timeRange(start, start.addingTimeInterval(Double(durationMin) * 60)) : nil
+        let source: String? = switch match?.source {
+        case .tracked, .trackedSameDay: "Aus deinem Training"
+        case .plan: "Laut Plan"
+        case .kind: "Von der Uhr erkannt"
+        case nil: planUnit == nil ? "Nicht zugeordnet" : nil
+        }
+        return [time, source].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The plan unit decides the kind and, for handball, match or practice.
@@ -263,7 +304,7 @@ struct SessionLogView: View {
                 Text(title)
                     .font(.bodyText.weight(.medium))
                 Spacer()
-                Text(value.wrappedValue.map { "\($0) · \(QuestionCatalog.painLabel($0))" } ?? "nicht angegeben")
+                Text(value.wrappedValue.map { "\($0) · \(QuestionCatalog.painLabel($0))" } ?? "Offen")
                     .font(.bodyText.weight(value.wrappedValue == nil ? .regular : .semibold))
                     .foregroundStyle(value.wrappedValue == nil ? Theme.textSecondary : Theme.primary)
             }

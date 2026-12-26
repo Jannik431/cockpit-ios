@@ -29,7 +29,7 @@ struct MethodView: View {
             } header: {
                 Text("Farben")
             } footer: {
-                Text("Als günstig gilt: mehr Schlaf, höhere HRV, niedrigerer Ruhepuls. Das ist eine Faustregel zur Orientierung, keine Bewertung deiner Gesundheit.")
+                SectionNote("Als günstig gilt: mehr Schlaf, höhere HRV, niedrigerer Ruhepuls. Das ist eine Faustregel zur Orientierung, keine Bewertung deiner Gesundheit.")
             }
 
             Section {
@@ -37,6 +37,7 @@ struct MethodView: View {
                 Text("Cockpit trifft keine medizinischen Aussagen. Bei starken oder anhaltenden Beschwerden: Arzt oder Physio, nicht die App.")
             }
         }
+        .listDesign()
         .navigationTitle("So wird verglichen")
         .navigationBarTitleDisplayMode(.inline)
     }

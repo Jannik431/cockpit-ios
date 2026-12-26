@@ -18,13 +18,15 @@ struct StoredDaysView: View {
                 DayRow(metrics: metrics, workoutCount: workouts.count { $0.day == metrics.day })
             }
         }
+        .listDesign()
         .overlay {
             if days.isEmpty {
                 ContentUnavailableView("Noch keine Tage", systemImage: "calendar",
-                                       description: Text("Der Import startet automatisch, sobald Cockpit Zugriff auf Apple Health hat."))
+                                       description: Text("Kommen automatisch, sobald Apple Health verbunden ist."))
             }
         }
         .navigationTitle("Gespeicherte Tage")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -36,16 +38,16 @@ private struct DayRow: View {
         VStack(alignment: .leading, spacing: Theme.xs) {
             HStack {
                 Text(ExplorerFormat.day(metrics.day))
-                    .font(.cardTitle)
+                    .font(.bodyText.weight(.semibold))
                 Spacer()
                 if workoutCount > 0 {
-                    Label("\(workoutCount)", systemImage: "figure.run")
-                        .font(.bodyText)
+                    Text(workoutCount == 1 ? "1 Workout" : "\(workoutCount) Workouts")
+                        .font(.detail)
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
-            Text("Schlaf \(MetricsFormat.minutes(metrics.asleepMin)) · HRV \(MetricsFormat.hrv(metrics.hrvNightMeanMs)) · RP \(MetricsFormat.bpm(metrics.restingHR))")
-                .font(.bodyText)
+            Text("Schlaf \(MetricsFormat.minutes(metrics.asleepMin)) · HRV \(MetricsFormat.hrv(metrics.hrvNightMeanMs)) · Puls \(MetricsFormat.bpm(metrics.restingHR))")
+                .font(.detail)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -91,7 +93,7 @@ struct DayDetailView: View {
             } header: {
                 Text(HRVMetric.title)
             } footer: {
-                Text("Nicht vergleichbar mit dem HRV-Wert in der Tracker-App, die oft RMSSD anzeigt.")
+                SectionNote("Nicht vergleichbar mit dem HRV-Wert in der Tracker-App, die oft RMSSD anzeigt.")
             }
 
             Section("Ruhepuls") {
@@ -147,6 +149,7 @@ struct DayDetailView: View {
                 }
             }
         }
+        .listDesign()
         .saveFailureAlert($saveError)
         .navigationTitle(ExplorerFormat.day(metrics.day))
         .navigationBarTitleDisplayMode(.inline)

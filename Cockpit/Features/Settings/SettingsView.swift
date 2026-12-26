@@ -18,6 +18,7 @@ struct SettingsView: View {
                 NavigationLink { DiagnosticsView() } label: { Label("Diagnose", systemImage: "wrench.and.screwdriver") }
             }
         }
+        .listDesign()
         .navigationTitle("Einstellungen")
         .toolbar(.visible, for: .navigationBar)
     }
@@ -35,7 +36,7 @@ struct DiagnosticsView: View {
                     Task { await NotificationRouter.shared.sendTestNotification() }
                 }
             } footer: {
-                Text("Kommt nach 5 Sekunden. iPhone sperren, Mitteilung antippen: Der Morgen-Check öffnet sich.")
+                SectionNote("Kommt nach 5 Sekunden. iPhone sperren, Mitteilung antippen: Der Morgen-Check öffnet sich.")
             }
 
             Section("Protokoll") {
@@ -52,6 +53,7 @@ struct DiagnosticsView: View {
                 }
             }
         }
+        .listDesign()
         .navigationTitle("Diagnose")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Protokoll leeren?", isPresented: $confirmsClearing) {

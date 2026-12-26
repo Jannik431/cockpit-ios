@@ -436,14 +436,17 @@ struct ExerciseCard: View {
                     ForEach(sets.indices, id: \.self) { index in
                         setRow(index)
                     }
-                    HStack {
-                        Button("Satz dazu", systemImage: "plus") {
-                            sets.append(SetDraft(reps: sets.last?.reps ?? 0, done: false))
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            addSetButton
+                            Spacer(minLength: Theme.s)
+                            removeSetButton
                         }
-                        Spacer()
-                        Button("Satz weg", systemImage: "minus") { removeSet() }
-                            .disabled(sets.count <= 1)
-                            .opacity(sets.count <= 1 ? 0.4 : 1)
+                        VStack(alignment: .leading, spacing: Theme.s) {
+                            addSetButton
+                            removeSetButton
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.secondaryAction)
                 }
@@ -505,6 +508,18 @@ struct ExerciseCard: View {
         }
     }
 
+    private var addSetButton: some View {
+        Button("Satz dazu", systemImage: "plus") {
+            sets.append(SetDraft(reps: sets.last?.reps ?? 0, done: false))
+        }
+    }
+
+    private var removeSetButton: some View {
+        Button("Satz weg", systemImage: "minus") { removeSet() }
+            .disabled(sets.count <= 1)
+            .opacity(sets.count <= 1 ? 0.4 : 1)
+    }
+
     private var weightRow: some View {
         HStack(spacing: Theme.m) {
             RoundButton(systemImage: "minus") { stepWeight(-ExerciseEntryLogic.weightStep) }
@@ -531,7 +546,7 @@ struct ExerciseCard: View {
             Text("\(index + 1)")
                 .font(.cardTitle)
                 .foregroundStyle(isNext ? Theme.primary : Theme.textSecondary)
-                .frame(width: 16)
+                .frame(minWidth: 16)
                 .accessibilityLabel("Satz \(index + 1)")
             CountStepper(value: repBinding(index), step: measure == .s ? 5 : 1, unit: unitLabel)
             Spacer(minLength: 0)
@@ -701,37 +716,52 @@ struct WorkoutHero: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.m) {
-            HStack(spacing: Theme.s) {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let timerStart = workout?.timerStart {
-                        Text(timerStart, style: .timer)
-                            .font(.metric)
-                            .foregroundStyle(Theme.text)
-                            .accessibilityLabel("Trainingszeit")
-                    } else {
-                        Text(WorkoutFormat.duration(workout?.elapsed() ?? 0))
-                            .font(.metric)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    Text(caption)
-                        .font(.detail)
-                        .foregroundStyle(Theme.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Theme.s) {
+                    time.fixedSize()
+                    Spacer(minLength: Theme.s)
+                    timerButton
                 }
-                Spacer(minLength: Theme.s)
-                if workout?.isRunning == true {
-                    Button("Pausieren", systemImage: "pause.fill", action: pause)
-                        .buttonStyle(.secondaryAction)
-                } else {
-                    Button(workout == nil ? "Starten" : "Fortsetzen", systemImage: "play.fill", action: start)
-                        .buttonStyle(.secondaryAction)
+                VStack(alignment: .leading, spacing: Theme.s) {
+                    time
+                    timerButton
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .buttonStyle(.secondaryAction)
             SegmentBar(filled: progress.entered, total: progress.total)
             Text("\(progress.entered) von \(progress.total) Übungen")
                 .font(.detail)
                 .foregroundStyle(Theme.textSecondary)
         }
         .card()
+    }
+
+    private var time: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let timerStart = workout?.timerStart {
+                Text(timerStart, style: .timer)
+                    .font(.metric)
+                    .foregroundStyle(Theme.text)
+                    .accessibilityLabel("Trainingszeit")
+            } else {
+                Text(WorkoutFormat.duration(workout?.elapsed() ?? 0))
+                    .font(.metric)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            Text(caption)
+                .font(.detail)
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var timerButton: some View {
+        if workout?.isRunning == true {
+            Button("Pausieren", systemImage: "pause.fill", action: pause)
+        } else {
+            Button(workout == nil ? "Starten" : "Fortsetzen", systemImage: "play.fill", action: start)
+        }
     }
 
     private var caption: String {
@@ -792,22 +822,18 @@ struct RestBar: View {
     var body: some View {
         ActionBar {
             VStack(spacing: Theme.s) {
-                HStack(spacing: Theme.s) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Pause")
-                            .font(.detail)
-                            .foregroundStyle(Theme.textSecondary)
-                        Text(timerInterval: Date.now...max(end, .now), countsDown: true)
-                            .font(.metric)
-                            .foregroundStyle(Theme.text)
-                            .lineLimit(1)
+                // Large text: the buttons move below the time instead of being cut off.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Theme.s) {
+                        time
+                        Spacer(minLength: Theme.s)
+                        buttons
+                    }
+                    VStack(alignment: .leading, spacing: Theme.s) {
+                        time
+                        HStack(spacing: Theme.s) { buttons }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("−15") { extend(-15) }
-                        .accessibilityLabel("15 Sekunden kürzer")
-                    Button("+30") { extend(30) }
-                        .accessibilityLabel("30 Sekunden länger")
-                    Button("Weiter", action: skip)
                 }
                 .buttonStyle(.secondaryAction)
                 ProgressView(timerInterval: end.addingTimeInterval(-Double(total))...end, countsDown: true) {
@@ -818,6 +844,33 @@ struct RestBar: View {
                 .tint(Theme.primary)
             }
         }
+    }
+
+    private var time: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Pause")
+                .font(.detail)
+                .foregroundStyle(Theme.textSecondary)
+            // Timer text asks for all the width it can get; a hidden "00:00" sets its size.
+            Text("00:00")
+                .font(.metric)
+                .hidden()
+                .overlay(alignment: .leading) {
+                    Text(timerInterval: Date.now...max(end, .now), countsDown: true)
+                        .font(.metric)
+                        .foregroundStyle(Theme.text)
+                        .lineLimit(1)
+                }
+        }
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button("−15") { extend(-15) }
+            .accessibilityLabel("15 Sekunden kürzer")
+        Button("+30") { extend(30) }
+            .accessibilityLabel("30 Sekunden länger")
+        Button("Weiter", action: skip)
     }
 }
 

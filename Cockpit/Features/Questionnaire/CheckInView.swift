@@ -57,6 +57,7 @@ struct CheckInView: View {
                             .lineLimit(2...5)
                     }
                 }
+                .listDesign()
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     SaveBar(phase: phase, answers: answers, save: save) { id in
                         withAnimation { proxy.scrollTo(id, anchor: .center) }

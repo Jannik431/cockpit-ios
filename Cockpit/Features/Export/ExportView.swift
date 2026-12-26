@@ -12,6 +12,9 @@ struct ExportView: View {
     @State private var pickTarget = PickTarget.dailyExport
     @State private var logShareURL: URL?
 
+    /// Link waiting for confirmation before it is removed.
+    @State private var unlinking: PickTarget?
+
     private enum PickTarget { case dailyExport, trainingLog }
     @State private var shareURL: URL?
     @State private var preview = ""
@@ -19,108 +22,86 @@ struct ExportView: View {
     var body: some View {
         List {
             Section {
-                if let name = service.linkedFileName {
-                    LabeledContent("Verknüpfte Datei", value: name)
-                    if let last = service.lastExport {
-                        LabeledContent("Zuletzt geschrieben", value: last.formatted(date: .abbreviated, time: .shortened))
-                    }
-                    Button("Jetzt aktualisieren", systemImage: "arrow.triangle.2.circlepath") {
+                linkState(name: service.linkedFileName, last: service.lastExport, error: service.lastError)
+                if service.linkedFileName == nil {
+                    Button("Datei verknüpfen", systemImage: "link") { pick(.dailyExport) }
+                } else {
+                    Button("Jetzt schreiben", systemImage: "arrow.triangle.2.circlepath") {
                         service.exportIfLinked(context: context)
                         refreshPreview()
                     }
                     Button("Andere Datei verknüpfen", systemImage: "link") { pick(.dailyExport) }
-                    Button("Verknüpfung lösen", systemImage: "link.badge.plus", role: .destructive) { service.unlink() }
-                } else {
-                    Button("Datei verknüpfen …", systemImage: "link") { pick(.dailyExport) }
+                    Button("Verknüpfung lösen", systemImage: "xmark", role: .destructive) { unlinking = .dailyExport }
                 }
-                if let error = service.lastError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(StatusTone.caution.text)
-                        .font(.detail)
+                if let shareURL {
+                    ShareLink(item: shareURL) { Label("Datei teilen", systemImage: "square.and.arrow.up") }
                 }
             } header: {
-                Text("Automatischer Export")
+                Text("Tageswerte")
             } footer: {
-                Text("Die App überschreibt die verknüpfte Datei nach jedem gespeicherten Check-in, jeder erfassten Einheit und beim Öffnen. Sie enthält immer alle Tage.")
+                SectionNote("Eine Zeile pro Tag. Cockpit schreibt nach jedem Check-in, jeder Einheit und beim Öffnen.")
             }
 
             Section {
-                if let name = logService.linkedFileName {
-                    LabeledContent("Verknüpfte Datei", value: name)
-                    if let last = logService.lastExport {
-                        LabeledContent("Zuletzt geschrieben", value: last.formatted(date: .abbreviated, time: .shortened))
-                    }
-                    Button("Jetzt aktualisieren", systemImage: "arrow.triangle.2.circlepath") {
+                linkState(name: logService.linkedFileName, last: logService.lastExport, error: logService.lastError)
+                if logService.linkedFileName == nil {
+                    Button("Datei verknüpfen", systemImage: "link") { pick(.trainingLog) }
+                } else {
+                    Button("Jetzt schreiben", systemImage: "arrow.triangle.2.circlepath") {
                         logService.exportIfLinked(context: context)
                     }
-                    Button("Fehlende Einträge aus der Datei holen", systemImage: "arrow.down.doc") {
+                    Button("Fehlende Einträge holen", systemImage: "arrow.down.doc") {
                         Task {
                             await logService.restore(context: context)
                             logService.exportIfLinked(context: context)
                         }
                     }
                     Button("Andere Datei verknüpfen", systemImage: "link") { pick(.trainingLog) }
-                    Button("Verknüpfung lösen", systemImage: "link.badge.plus", role: .destructive) { logService.unlink() }
-                } else {
-                    Button("training_log.csv verknüpfen …", systemImage: "link") { pick(.trainingLog) }
+                    Button("Verknüpfung lösen", systemImage: "xmark", role: .destructive) { unlinking = .trainingLog }
                 }
                 if let restore = logService.lastRestore {
-                    Label(restore, systemImage: "checkmark.circle")
+                    Text(restore)
                         .font(.detail)
                         .foregroundStyle(Theme.textSecondary)
                 }
-                if let error = logService.lastError {
-                    Label(error, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(StatusTone.caution.text)
-                        .font(.detail)
-                }
                 if let logShareURL {
-                    ShareLink(item: logShareURL) {
-                        Label("Trainingslog teilen …", systemImage: "square.and.arrow.up")
-                    }
+                    ShareLink(item: logShareURL) { Label("Datei teilen", systemImage: "square.and.arrow.up") }
                 }
             } header: {
                 Text("Trainingslog")
             } footer: {
-                Text("Eine Zeile pro eingetragener Übung. Die App schreibt die Datei nach jeder gespeicherten Übung neu, aber nie mit weniger Zeilen, als darin stehen. Beim Verknüpfen übernimmt sie Einträge aus der Datei, die in der App fehlen, etwa nach einer Neuinstallation.")
+                SectionNote("Eine Zeile pro Übung, nach jedem Satz geschrieben, nie mit weniger Zeilen als vorher. Beim Verknüpfen holt Cockpit fehlende Einträge aus der Datei.")
             }
-
-            Section("Einmal einrichten") {
-                Label("Unten „Datei teilen“ → „In Dateien sichern“ → Google Drive → Ordner „Trainingsplanung“.", systemImage: "1.circle")
-                Label("Oben „Datei verknüpfen“ und genau diese Datei auswählen.", systemImage: "2.circle")
-                Label("Prüfen: In Google Drive muss sich die Datei nach „Jetzt aktualisieren“ ändern.", systemImage: "3.circle")
-            }
-            .font(.bodyText)
 
             Section {
-                if let shareURL {
-                    ShareLink(item: shareURL) {
-                        Label("Datei teilen …", systemImage: "square.and.arrow.up")
-                    }
-                }
+                Text("1. „Datei teilen“ → „In Dateien sichern“ → Google Drive, Ordner deiner Planung.")
+                Text("2. „Datei verknüpfen“ und genau diese Datei wählen.")
+                Text("3. „Jetzt schreiben“ und in Google Drive prüfen, ob sie sich ändert.")
             } header: {
-                Text("Von Hand")
+                Text("Einmal einrichten")
             } footer: {
-                Text("Exportdateien enthalten Gesundheitsdaten. Nur bewusst teilen.")
+                SectionNote("Die Dateien enthalten Gesundheitsdaten. Nur bewusst teilen.")
             }
 
-            Section("Vorschau") {
-                Text(preview.isEmpty ? "–" : preview)
-                    .font(.detail.monospaced())
-                    .textSelection(.enabled)
+            Section {
+                NavigationLink("Spalten und Vorschau") { ExportColumnsView(preview: preview) }
             }
-
-            Section("Regeln") {
-                Text("Leer = nicht erfasst, nie 0. Dezimalpunkt, Datum JJJJ-MM-TT, eine Zeile pro Tag.")
-                Text("schlaf_h ist die Nacht, die am Morgen dieses Tages endet. hrv_rmssd_ms kommt nur aus dem Zepp-Feld (RMSSD), nie aus Apple Health.")
-                Text("knie_belastung, schulter_belastung und ellenbogen_belastung = höchster Wert der Einheiten des Tages. handball_belastung aus dem RPE: bis 4 leicht, 5–6 mittel, ab 7 hart. trainingslast_au = Summe RPE × Minuten der Einheiten mit RPE.")
-                Text("krank = 1 schon bei leichten Anzeichen. kaffee = 0/1, die Uhrzeit nur bei 1.")
-                Text("einheit_n/minuten_n/rpe_n = Einheiten des Tages nach Startzeit (ab der 4. Einheit hinten angehängt). muskelkater und stress = 1–7, 1 = gering, 7 = stark. symptome/symptome_zeit = keine bei krank = 0. einschlafzeit = Einschlafen am Abend dieses Tages. hrv_messart = Zepp. fieber aus den Symptomen. kaffee_tassen = alle Koffein-Getränke.")
-            }
-            .font(.detail)
-            .foregroundStyle(Theme.textSecondary)
         }
-        .navigationTitle("Export")
+        .listDesign()
+        .navigationTitle("Dateien für die Planung")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Verknüpfung lösen?", isPresented: Binding(get: { unlinking != nil }, set: { if !$0 { unlinking = nil } }),
+               presenting: unlinking) { target in
+            Button("Abbrechen", role: .cancel) {}
+            Button("Lösen", role: .destructive) {
+                switch target {
+                case .dailyExport: service.unlink()
+                case .trainingLog: logService.unlink()
+                }
+            }
+        } message: { _ in
+            Text("Die Datei bleibt, Cockpit schreibt sie nicht mehr.")
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .plainText, .text, .data]) { result in
             guard case .success(let url) = result else { return }
             switch pickTarget {
@@ -135,6 +116,15 @@ struct ExportView: View {
         .onAppear(perform: refreshPreview)
     }
 
+    /// Whether the file is linked, when it was last written, and what went wrong.
+    @ViewBuilder
+    private func linkState(name: String?, last: Date?, error: String?) -> some View {
+        LabeledContent(name ?? "Nicht verknüpft") {
+            if let last, name != nil { Text("Stand \(last.formatted(date: .abbreviated, time: .shortened))") }
+        }
+        if let error { HintRow(text: error, tone: .caution) }
+    }
+
     private func pick(_ target: PickTarget) {
         pickTarget = target
         picking = true
@@ -146,5 +136,39 @@ struct ExportView: View {
         preview = ([lines.first].compactMap { $0 } + lines.suffix(3)).joined(separator: "\n")
         shareURL = try? service.temporaryFile(context: context)
         logShareURL = try? logService.temporaryFile(context: context)
+    }
+}
+
+/// What the columns of the daily file mean, and its newest rows.
+private struct ExportColumnsView: View {
+    let preview: String
+
+    var body: some View {
+        List {
+            Section("Letzte Zeilen") {
+                Text(preview.isEmpty ? MetricsFormat.missing : preview)
+                    .font(.detail.monospaced())
+                    .textSelection(.enabled)
+            }
+            Section("Allgemein") {
+                Text("Leer heißt nicht erfasst, nie 0. Dezimalpunkt, Datum JJJJ-MM-TT.")
+                Text("einheit_n, minuten_n, rpe_n: Einheiten nach Startzeit, ab der vierten hinten angehängt.")
+                Text("trainingslast_au: Summe aus RPE × Minuten.")
+            }
+            Section("Schlaf und HRV") {
+                Text("schlaf_h: Nacht, die am Morgen dieses Tages endet. einschlafzeit: am Abend dieses Tages.")
+                Text("hrv_rmssd_ms: nur aus dem Zepp-Feld, nie aus Apple Health.")
+            }
+            Section("Beschwerden und Befinden") {
+                Text("knie_belastung, schulter_belastung, ellenbogen_belastung: höchster Wert der Einheiten des Tages.")
+                Text("handball_belastung aus dem RPE: bis 4 leicht, 5–6 mittel, ab 7 hart.")
+                Text("muskelkater und stress: 1 gering, 7 stark.")
+                Text("krank: 1 schon bei leichten Anzeichen. symptome und symptome_zeit: „keine“ bei krank = 0. fieber aus den Symptomen.")
+                Text("kaffee: 0 oder 1, Uhrzeit nur bei 1. kaffee_tassen: alle Koffein-Getränke.")
+            }
+        }
+        .listDesign()
+        .navigationTitle("Spalten und Vorschau")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

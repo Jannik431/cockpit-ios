@@ -131,6 +131,29 @@ struct ScreenshotTests {
         try render(screen(symptoms, title: "", scheme: .light), name: "workout-symptoms")
     }
 
+    /// Review renders (git-ignored): the main screens with the largest regular and an accessibility text size.
+    @Test(.enabled(if: directory != nil), arguments: [DynamicTypeSize.xxxLarge, .accessibility2])
+    func largeText(size: DynamicTypeSize) throws {
+        let now = Calendar.current.date(bySettingHour: 17, minute: 15, second: 0, of: .now)!
+        let today = LocalDay.logicalToday(now)
+        let plan = PreviewData.plan(on: now)
+        let session = plan.weeks[0].sessions[0]
+        let logs = Dictionary(uniqueKeysWithValues: PreviewData.exerciseLogs(on: now).map { ($0.itemID, $0) })
+        let daily = DailyCardContent(now: now, days: PreviewData.days(endingAt: now), workouts: PreviewData.workouts(on: now),
+                                     entries: PreviewData.entries(endingAt: now), sessions: PreviewData.sessions(on: now), plan: plan,
+                                     exerciseLogs: PreviewData.exerciseLogs(on: now), syncState: .idle, lastSync: now)
+        let item = session.items[2]
+        let training = VStack(spacing: Theme.m) {
+            WorkoutHero(session: session, progress: SessionProgress(entered: 2, total: 6, requiredOpen: 3), workout: nil, start: {})
+            ExerciseCard(item: item, exercise: plan.exercise(item.exercise), session: session, day: today, order: 0,
+                         existing: logs[item.id], last: nil, readiness: nil, isExpanded: true, toggle: {}, setDone: { _, _ in })
+            RestBar(end: Date.now.addingTimeInterval(84), total: 150, extend: { _ in }, skip: {})
+            QuestionRow(question: QuestionCatalog.question("pain_knee_right_morning")!, answer: .constant(.int(4))).card()
+        }
+        try render(screen(daily, title: "", scheme: .light).environment(\.dynamicTypeSize, size), name: "workout-large-daily-\(size)")
+        try render(screen(training, title: "", scheme: .light).environment(\.dynamicTypeSize, size), name: "workout-large-training-\(size)")
+    }
+
     /// Large title plus content, the way the tab looks without the navigation bar.
     private func screen(_ content: some View, title: String, scheme: ColorScheme) -> some View {
         VStack(alignment: .leading, spacing: 12) {

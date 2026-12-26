@@ -6,7 +6,8 @@ struct HealthExplorerView: View {
 
     var body: some View {
         content
-            .navigationTitle("Health Explorer")
+            .navigationTitle("Werte aus Apple Health")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 if model.state == .loaded {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -41,25 +42,28 @@ struct HealthExplorerView: View {
 
         case .needsAuthorization:
             ContentUnavailableView {
-                Label("Zugriff auf Apple Health", systemImage: "heart.text.square")
+                Label("Apple Health verbinden", systemImage: "heart.text.square")
             } description: {
-                Text("Cockpit liest Schlaf, HRV, Ruhepuls, Herzfrequenz und Workouts. Es wird nichts geschrieben, die Daten bleiben auf dem iPhone.")
+                Text("Cockpit liest Schlaf, HRV, Ruhepuls, Herzfrequenz und Workouts. Es schreibt nichts.")
             } actions: {
                 Button("Zugriff erlauben") {
                     Task { await model.requestAccess() }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.primaryAction)
+                .frame(maxWidth: 280)
             }
 
         case .failed(let message):
             ContentUnavailableView {
-                Label("Fehler beim Lesen", systemImage: "exclamationmark.triangle")
+                Label("Apple Health nicht lesbar", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(message)
             } actions: {
                 Button("Erneut versuchen") {
                     Task { await model.start() }
                 }
+                .buttonStyle(.primaryAction)
+                .frame(maxWidth: 280)
             }
 
         case .loading, .loaded:
@@ -68,23 +72,20 @@ struct HealthExplorerView: View {
     }
 
     private var loadingView: some View {
-        ProgressView("Lese Apple Health …")
+        ProgressView("Apple Health wird gelesen …")
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var resultList: some View {
         List {
             Section {
-                Picker("Zeitraum", selection: $model.rangeDays) {
-                    ForEach(HealthExplorerModel.rangeOptions, id: \.self) { days in
-                        Text("\(days) Tage").tag(days)
-                    }
-                }
-                .pickerStyle(.segmented)
+                SegmentedTabs(options: HealthExplorerModel.rangeOptions.map { .init(value: $0, title: "\($0) Tage") },
+                              selection: $model.rangeDays)
+                .listRowInsets(EdgeInsets())
                 .disabled(model.state == .loading)
             } footer: {
                 if let loadedAt = model.loadedAt {
-                    Text("Stand: \(ExplorerFormat.dateTime(loadedAt)). Zum Aktualisieren nach unten ziehen.")
+                    SectionNote("Stand \(ExplorerFormat.dateTime(loadedAt)). Zum Aktualisieren ziehen.")
                 }
             }
 
@@ -97,9 +98,10 @@ struct HealthExplorerView: View {
                     }
                 }
             } footer: {
-                Text("„Keine Daten“ heißt: Es gibt keine Werte oder Cockpit hat keinen Lesezugriff. iOS verrät nicht, welches von beiden. Prüfen in der Health-App: Profil → Apps → Cockpit.")
+                SectionNote("Keine Daten? Lesezugriff prüfen: Health-App → Profil → Apps → Cockpit.")
             }
         }
+        .listDesign()
         .overlay {
             if model.state == .loading {
                 ProgressView()
@@ -114,20 +116,18 @@ private struct MetricRow: View {
     var body: some View {
         HStack(spacing: Theme.m) {
             Image(systemName: summary.metric.systemImage)
-                .foregroundStyle(.tint)
+                .foregroundStyle(Theme.primary)
                 .frame(width: 28)
             VStack(alignment: .leading, spacing: Theme.xs) {
                 Text(summary.metric.title)
-                    .font(.cardTitle)
-                Text(subtitle)
                     .font(.bodyText)
+                Text(subtitle)
+                    .font(.detail)
                     .foregroundStyle(Theme.textSecondary)
             }
             Spacer()
             if summary.hasMultipleSources {
-                Image(systemName: "square.stack.3d.up.fill")
-                    .foregroundStyle(StatusTone.caution.mark)
-                    .accessibilityLabel("Mehrere Quellen")
+                StatusText(text: "Mehrere Quellen", tone: .caution)
             }
         }
     }

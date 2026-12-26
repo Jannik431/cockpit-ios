@@ -22,7 +22,7 @@ Verbindlich für alle Ansichten. Umsetzung: `Cockpit/Features/Common/Theme.swift
 
 ## Schrift
 
-`metric` 28 fett · `cardTitle` 17 halbfett · `bodyText` 15 · `detail` 13. Alle wachsen mit der iOS-Textgröße und haben feste Ziffernbreite. Ausnahmen: Seitentitel des Systems und der Schriftzug in der App-Leiste.
+`metric` 28 fett · `cardTitle` 17 halbfett · `bodyText` 15 · `detail` 13. Alle wachsen mit der iOS-Textgröße und haben feste Ziffernbreite. Ausnahmen: Seiten- und Abschnittstitel des Systems, der Schriftzug in der App-Leiste. Zeilen in Listen haben die Systemgröße 17.
 
 ## Abstände und Formen
 
@@ -35,8 +35,15 @@ Verbindlich für alle Ansichten. Umsetzung: `Cockpit/Features/Common/Theme.swift
 - Drei Tabs: Heute, Training, Verlauf. Einstellungen hinter dem Zahnrad auf „Heute“.
 - Formulare speichern unten, schließen mit X und fragen vor dem Verwerfen. Löschen fragt immer nach.
 - Fehlgeschlagenes Speichern wird gemeldet, das Formular bleibt offen. Erfolg gibt haptisches Feedback.
+- Skalen (`ScaleSlider`): antippen oder waagerecht ziehen. Ohne Antwort gibt es keinen Griff und „Offen“ steht daneben.
+- Listen und Formulare bekommen `.listDesign()`, Hinweise darunter `SectionNote`.
+- Mit großer iOS-Schrift stapeln sich Knöpfe untereinander, nichts wird abgeschnitten. Bei „Bewegung reduzieren“ blendet der Tageswechsel über.
 - Leere Ansichten sagen, was fehlt und was zu tun ist (`EmptyStateCard`). Erklärungen stehen hinter dem Info-Symbol.
 - `SegmentBar`: voll heißt gut oder fertig. Tagesform: Bereit 4, Normal 3, Eher locker 2, Schonen 1.
+
+## Icon
+
+Die Anzeige aus der App-Leiste, flach: Weiß auf `primaryFill`, dunkel auf `#1C1C1E`. Erzeugt mit `swift scripts/make-icon.swift`.
 
 ## Texte
 

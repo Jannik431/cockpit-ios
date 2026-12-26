@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Row of tappable options. Tapping the selected option again clears it (unanswered stays `nil`).
 struct OptionButtons: View {
@@ -25,35 +26,6 @@ struct OptionButtons: View {
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
-    }
-}
-
-/// Grid for single choice with many short options, e.g. plan units. Tapping the selected option clears it.
-struct ChoiceGrid: View {
-    let options: [String]
-    @Binding var selection: Int?
-
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: Theme.s)], spacing: Theme.s) {
-            ForEach(options.indices, id: \.self) { index in
-                let selected = selection == index
-                Button {
-                    selection = selected ? nil : index
-                } label: {
-                    Text(options[index])
-                        .font(.bodyText.weight(.medium))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .frame(maxWidth: .infinity, minHeight: Theme.touch)
-                        .foregroundStyle(selected ? Color.white : Theme.text)
-                        .background(selected ? Theme.primaryFill : Theme.control,
-                                    in: .rect(cornerRadius: Theme.controlRadius))
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
 
@@ -95,47 +67,65 @@ struct MultiChoiceButtons: View {
     }
 }
 
-/// Integer scale as a slider: drag the thumb or tap anywhere on the track.
-/// While unanswered (`nil`) the slider is dimmed, so nothing is stored by accident.
+/// Integer scale: tap a value or drag sideways. While unanswered (`nil`) there is no thumb, only the
+/// steps, so nothing looks answered and nothing is stored by accident.
 struct ScaleSlider: View {
     let range: ClosedRange<Int>
     @Binding var value: Int?
     let low: String
     let high: String
 
-    /// UISlider keeps the thumb centre this far from the track ends.
-    private let thumbInset: CGFloat = 14
+    private static let thumb: CGFloat = 28
+    @Environment(\.isRenderedOffscreen) private var isRenderedOffscreen
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Theme.xs) {
+        VStack(alignment: .leading, spacing: 0) {
             GeometryReader { geometry in
                 let width = geometry.size.width
                 ZStack(alignment: .topLeading) {
-                    Slider(
-                        value: Binding(
-                            get: { Double(value ?? range.lowerBound) },
-                            set: { value = Int($0.rounded()) }
-                        ),
-                        in: Double(range.lowerBound)...Double(range.upperBound),
-                        step: 1
-                    ) { editing in
-                        if editing, value == nil { value = range.lowerBound }
+                    Capsule()
+                        .fill(Theme.track)
+                        .frame(height: 8)
+                        .offset(y: 18)
+                    if let value {
+                        Capsule()
+                            .fill(Theme.primary)
+                            .frame(width: position(of: value, width: width), height: 8)
+                            .offset(y: 18)
                     }
-                    .opacity(value == nil ? 0.35 : 1)
-                    .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-                        value = step(at: tap.location.x, width: width)
-                    })
-
                     ForEach(Array(range), id: \.self) { step in
+                        let x = position(of: step, width: width)
+                        Circle()
+                            .fill((value ?? range.lowerBound - 1) >= step ? Theme.cardBackground : Theme.series2)
+                            .frame(width: 4, height: 4)
+                            .position(x: x, y: 22)
                         Text("\(step)")
                             .font(.detail.weight(step == value ? .bold : .regular))
                             .foregroundStyle(step == value ? Theme.text : Theme.textSecondary)
-                            .position(x: position(of: step, width: width), y: 42)
-                            .onTapGesture { value = step }
+                            .fixedSize()
+                            .position(x: x, y: 49)
+                    }
+                    if let value {
+                        Circle()
+                            .fill(Theme.primaryFill)
+                            .overlay(Circle().strokeBorder(Theme.cardBackground, lineWidth: 3))
+                            .frame(width: Self.thumb, height: Self.thumb)
+                            .position(x: position(of: value, width: width), y: 22)
+                    }
+                }
+                .overlay {
+                    // ImageRenderer cannot draw UIKit views.
+                    if !isRenderedOffscreen {
+                        ScaleTouchArea { x in
+                            let step = step(at: x, width: width)
+                            if step != value { value = step }
+                        }
                     }
                 }
             }
-            .frame(height: 52)
+            .frame(height: 60)
+            // Eleven numbers side by side: beyond this size they would overlap. The value is repeated above.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
 
             HStack {
                 Text(low)
@@ -145,10 +135,11 @@ struct ScaleSlider: View {
             .font(.detail)
             .foregroundStyle(Theme.textSecondary)
         }
+        .animation(.snappy(duration: 0.15), value: value)
         .sensoryFeedback(.selection, trigger: value)
         .accessibilityElement()
         .accessibilityLabel("\(low) bis \(high)")
-        .accessibilityValue(value.map(String.init) ?? "nicht angegeben")
+        .accessibilityValue(value.map(String.init) ?? "offen")
         .accessibilityAdjustableAction { direction in
             let current = value ?? range.lowerBound - 1
             switch direction {
@@ -160,13 +151,59 @@ struct ScaleSlider: View {
     }
 
     private func position(of step: Int, width: CGFloat) -> CGFloat {
+        let inset = Self.thumb / 2
         let fraction = CGFloat(step - range.lowerBound) / CGFloat(max(range.count - 1, 1))
-        return thumbInset + fraction * (width - 2 * thumbInset)
+        return inset + fraction * (width - 2 * inset)
     }
 
     private func step(at x: CGFloat, width: CGFloat) -> Int {
-        let fraction = min(max((x - thumbInset) / max(width - 2 * thumbInset, 1), 0), 1)
+        let inset = Self.thumb / 2
+        let fraction = min(max((x - inset) / max(width - 2 * inset, 1), 0), 1)
         return range.lowerBound + Int((fraction * CGFloat(range.count - 1)).rounded())
+    }
+}
+
+/// Reports taps and horizontal drags. A SwiftUI `DragGesture` keeps the surrounding form from scrolling when the
+/// finger lands on the scale; this recognizer fails on vertical movement, so the form gets the touch.
+private struct ScaleTouchArea: UIViewRepresentable {
+    let onTouch: (CGFloat) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onTouch: onTouch) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.moved))
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pan)
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapped)))
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.onTouch = onTouch
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTouch: (CGFloat) -> Void
+
+        init(onTouch: @escaping (CGFloat) -> Void) { self.onTouch = onTouch }
+
+        @objc func moved(_ pan: UIPanGestureRecognizer) {
+            guard pan.state == .began || pan.state == .changed else { return }
+            onTouch(pan.location(in: pan.view).x)
+        }
+
+        @objc func tapped(_ tap: UITapGestureRecognizer) {
+            onTouch(tap.location(in: tap.view).x)
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = recognizer as? UIPanGestureRecognizer else { return true }
+            let movement = pan.translation(in: pan.view)
+            return abs(movement.x) > abs(movement.y)
+        }
     }
 }
 
@@ -186,7 +223,11 @@ struct QuestionRow: View {
                         .font(.cardTitle)
                         .foregroundStyle(Theme.primary)
                 } else if question.optional {
-                    Text("optional")
+                    Text("Optional")
+                        .font(.detail)
+                        .foregroundStyle(Theme.textSecondary)
+                } else if isScale {
+                    Text("Offen")
                         .font(.detail)
                         .foregroundStyle(Theme.textSecondary)
                 }
@@ -199,6 +240,13 @@ struct QuestionRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+
+    private var isScale: Bool {
+        switch question.kind {
+        case .scale, .pain: true
+        default: false
+        }
     }
 
     /// Current value next to the title for slider questions.

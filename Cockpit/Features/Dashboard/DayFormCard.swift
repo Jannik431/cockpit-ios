@@ -19,6 +19,7 @@ struct DayFormCard: View {
                 Text(form?.level.hint ?? "Kommt mit dem Morgen-Check.")
                     .font(.bodyText)
                     .foregroundStyle(Theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
 
@@ -39,7 +40,6 @@ struct DayFormCard: View {
                     Text(isExpanded ? "Gründe" : form.signals.map(\.text).joined(separator: " · ").unitsKeptTogether)
                         .font(.detail)
                         .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(2)
                         .multilineTextAlignment(.leading)
                     Spacer(minLength: Theme.s)
                     Image(systemName: "chevron.down")
@@ -51,7 +51,7 @@ struct DayFormCard: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .padding(.vertical, -Theme.s)
+            .padding(.vertical, -Theme.xs)
             .accessibilityHint("Zeigt die Gründe einzeln")
 
             if isExpanded {

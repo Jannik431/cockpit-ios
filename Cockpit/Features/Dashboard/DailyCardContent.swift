@@ -253,6 +253,7 @@ private struct DaySwitcher: View {
                     Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(ExplorerFormat.locale)))
                         .font(.bodyText.weight(.semibold))
                         .foregroundStyle(Theme.text)
+                        .multilineTextAlignment(.center)
                     SyncIndicator(state: syncState, lastSync: day == today ? lastSync : nil, relative: relative)
                 }
                 .frame(maxWidth: .infinity)
@@ -392,6 +393,7 @@ private struct CheckInCard: View {
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
+            .padding(.vertical, Theme.xs)
             .frame(minHeight: 52)
             .contentShape(.rect)
         }
@@ -485,11 +487,13 @@ private struct ValuesCard: View {
                             Text(row.note)
                                 .font(.detail)
                                 .foregroundStyle(row.tone.text)
+                                .multilineTextAlignment(.trailing)
                         }
                         Image(systemName: "chevron.right")
                             .font(.detail.weight(.semibold))
                             .foregroundStyle(Theme.textSecondary)
                     }
+                    .padding(.vertical, Theme.xs)
                     .frame(minHeight: 52)
                     .contentShape(.rect)
                 }
@@ -602,12 +606,8 @@ private struct TrainingCard: View {
     }
 
     private func title(_ row: TrainingRow) -> String {
-        switch row.log?.effectivePlanUnit {
-        case "Spiel": "Handball · Spiel"
-        case "Handball": "Handball · Training"
-        case "Sonstiges", nil: row.kind.title
-        case let unit?: "Gym · Einheit \(unit)"
-        }
+        guard let unit = row.log?.effectivePlanUnit, unit != "Sonstiges" else { return row.kind.title }
+        return SessionScales.unitTitle(unit)
     }
 
     private func subtitle(_ row: TrainingRow) -> String {

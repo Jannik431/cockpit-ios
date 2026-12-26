@@ -25,6 +25,16 @@ nonisolated enum SessionScales {
     /// What triggered shoulder pain; the texts are also the export values.
     static let shoulderTriggers = ["Bank", "Klimmzug", "Wurf", "Sonstiges"]
 
+    /// "Gym · Einheit A", "Handball · Spiel".
+    static func unitTitle(_ unit: String) -> String {
+        switch unit {
+        case "Spiel": "Handball · Spiel"
+        case "Handball": "Handball · Training"
+        case "Sonstiges": "Sonstiges"
+        default: "Gym · Einheit \(unit)"
+        }
+    }
+
     static func kind(forPlanUnit unit: String) -> SessionKind {
         switch unit {
         case "Handball", "Spiel": .handball

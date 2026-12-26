@@ -9,14 +9,13 @@ struct MetricDetailView: View {
                 ContentUnavailableView(
                     "Keine Daten",
                     systemImage: summary.metric.systemImage,
-                    description: Text("Im gewählten Zeitraum gibt es keine Werte, oder Cockpit hat keinen Lesezugriff auf \(summary.metric.title).")
+                    description: Text("Keine Werte im Zeitraum, oder Cockpit darf \(summary.metric.title) nicht lesen.")
                 )
             }
 
             if summary.hasMultipleSources {
                 Section {
-                    Label("Mehrere Quellen schreiben diesen Wert. Später nach Quelle filtern und Quellen nicht mischen.", systemImage: "square.stack.3d.up.fill")
-                        .foregroundStyle(StatusTone.caution.text)
+                    HintRow(text: "Mehrere Quellen schreiben diesen Wert.", tone: .caution)
                 }
             }
 
@@ -28,6 +27,7 @@ struct MetricDetailView: View {
                 MissingDaysSection(days: summary.missingDays)
             }
         }
+        .listDesign()
         .navigationTitle(summary.metric.title)
         .navigationBarTitleDisplayMode(.inline)
     }

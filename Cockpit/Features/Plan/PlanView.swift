@@ -21,7 +21,7 @@ struct PlanView: View {
             } header: {
                 Text("Aktueller Plan")
             } footer: {
-                Text("Durchsuchen → Google Drive → neueste plan_….json wählen. Die App behält eine Kopie, auch ohne Netz.")
+                SectionNote("Durchsuchen → Google Drive → neueste plan_….json wählen. Die App behält eine Kopie, auch ohne Netz.")
             }
 
             if let decodeError = store.decodeError {
@@ -56,6 +56,7 @@ struct PlanView: View {
                 }
             }
         }
+        .listDesign()
         .navigationTitle("Trainingsplan")
         .navigationBarTitleDisplayMode(.inline)
         .planImporter(isPresented: $showImporter)

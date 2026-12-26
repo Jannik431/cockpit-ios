@@ -36,6 +36,7 @@ struct DashboardView: View {
 
     @Environment(\.modelContext) private var context
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sync = HealthSync.shared
     @State private var planStore = PlanStore.shared
     private static let appExpiresAt = AppExpiry.expirationDate()
@@ -97,7 +98,7 @@ struct DashboardView: View {
             ScrollView {
                 content
                     .id(shownDay)
-                    .transition(.push(from: slideEdge))
+                    .transition(reduceMotion ? .opacity : .push(from: slideEdge))
                     .padding(.horizontal, Theme.l)
                     .padding(.bottom, Theme.xl)
             }

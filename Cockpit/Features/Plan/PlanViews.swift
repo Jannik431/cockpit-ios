@@ -325,6 +325,7 @@ struct PlanWeekView: View {
                 ContentUnavailableView("Keine Woche im Plan", systemImage: "calendar")
             }
         }
+        .listDesign()
         .navigationTitle(week.map { "Woche \($0.label)" } ?? "Plan")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

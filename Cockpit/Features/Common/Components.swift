@@ -26,6 +26,7 @@ struct SecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(.bodyText.weight(.semibold))
             .foregroundStyle(Theme.primary)
+            .lineLimit(1)
             .padding(.horizontal, Theme.m)
             .frame(maxWidth: fullWidth ? .infinity : nil, minHeight: Theme.touch)
             .background(Theme.control, in: .rect(cornerRadius: Theme.controlRadius))
@@ -373,5 +374,49 @@ struct FormDismissGuard: ViewModifier {
 extension View {
     func formDismissGuard(hasChanges: Bool, discard: @escaping () -> Void) -> some View {
         modifier(FormDismissGuard(hasChanges: hasChanges, discard: discard))
+    }
+}
+
+// MARK: - Lists and forms
+
+/// Name and value of a list row: readable grey for the value, below each other when the text is large.
+struct RowLabeledContentStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Theme.m) {
+                configuration.label
+                Spacer(minLength: Theme.s)
+                value(configuration).multilineTextAlignment(.trailing)
+            }
+            VStack(alignment: .leading, spacing: Theme.xs) {
+                configuration.label
+                value(configuration)
+            }
+        }
+    }
+
+    private func value(_ configuration: Configuration) -> some View {
+        configuration.content.foregroundStyle(Theme.textSecondary)
+    }
+}
+
+extension View {
+    /// Look of every list and form: prominent section titles and readable values. Rows keep the system size (17 pt).
+    func listDesign() -> some View {
+        headerProminence(.increased)
+            .labeledContentStyle(RowLabeledContentStyle())
+    }
+}
+
+/// Note below a section, readable on the grey background (the system colour is too light).
+struct SectionNote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.detail)
+            .foregroundStyle(Theme.textSecondary)
     }
 }
